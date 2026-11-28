@@ -1,0 +1,32 @@
+{
+  "name": "obtter",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "packageManager": "pnpm@10.6.3",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "check": "svelte-check --tsconfig ./tsconfig.json",
+    "test": "vitest run",
+    "tauri": "tauri",
+    "simulate:network": "node scripts/simulate-network.mjs",
+    "simulate:performance": "node scripts/simulate-performance.mjs"
+  },
+  "dependencies": {
+    "@fontsource-variable/instrument-sans": "5.3.0",
+    "@fontsource-variable/jetbrains-mono": "5.3.0",
+    "@tauri-apps/api": "^2",
+    "@tauri-apps/plugin-clipboard-manager": "^2"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "^7",
+    "@tauri-apps/cli": "^2",
+    "@types/node": "^22",
+    "svelte": "^5",
+    "svelte-check": "^4.7.8",
+    "typescript": "~5.9",
+    "vite": "^8",
+    "vitest": "^5.1.2"
+  }
+}
