@@ -1,0 +1,28 @@
+{
+  "type": "network.request",
+  "id": "k3f9a1-19",
+  "time": 1764300006000,
+  "method": "POST",
+  "url": "https://api.exemplo.com/usuarios/foto",
+  "headers": [
+    [
+      "content-type",
+      "multipart/form-data"
+    ]
+  ],
+  "body": {
+    "kind": "form",
+    "truncated": false,
+    "fields": [
+      {
+        "name": "legenda",
+        "value": "perfil"
+      },
+      {
+        "name": "foto",
+        "fileName": "eu.png",
+        "contentType": "image/png"
+      }
+    ]
+  }
+}

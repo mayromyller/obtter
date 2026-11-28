@@ -1,0 +1,19 @@
+{
+  "type": "network.request",
+  "id": "k3f9a1-17",
+  "time": 1764300000000,
+  "method": "POST",
+  "url": "https://api.exemplo.com/usuarios",
+  "headers": [
+    [
+      "content-type",
+      "application/json"
+    ]
+  ],
+  "body": {
+    "kind": "text",
+    "text": "{\"nome\":\"Ana\"}",
+    "size": 14,
+    "truncated": false
+  }
+}

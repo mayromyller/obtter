@@ -1,0 +1,21 @@
+{
+  "type": "network.response",
+  "id": "k3f9a1-17",
+  "time": 1764300000230,
+  "duration": 230,
+  "method": "POST",
+  "url": "https://api.exemplo.com/usuarios",
+  "status": 201,
+  "headers": [
+    [
+      "content-type",
+      "application/json"
+    ]
+  ],
+  "body": {
+    "kind": "text",
+    "text": "{\"id\":1}",
+    "size": 8,
+    "truncated": false
+  }
+}

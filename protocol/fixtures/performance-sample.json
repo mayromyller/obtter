@@ -1,0 +1,10 @@
+{
+  "type": "performance.sample",
+  "time": 1764300001000,
+  "interval": 1000,
+  "jsFps": 59.6,
+  "uiFps": 60,
+  "refreshRate": 60,
+  "memory": 187654144,
+  "cpu": 23.5
+}

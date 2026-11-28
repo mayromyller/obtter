@@ -1,0 +1,17 @@
+{
+  "type": "hello",
+  "protocol": 1,
+  "sdk": {
+    "name": "react-native",
+    "version": "0.1.0"
+  },
+  "device": {
+    "id": "k3f9a1",
+    "name": "Pixel 7",
+    "platform": "android",
+    "osVersion": "34"
+  },
+  "app": {
+    "name": "Minha Loja"
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "type": "network.response",
+  "id": "k3f9a1-20",
+  "time": 1764300007000,
+  "duration": 80,
+  "method": "GET",
+  "url": "https://api.exemplo.com/usuarios/1/foto",
+  "status": 200,
+  "headers": [
+    [
+      "content-type",
+      "image/png"
+    ]
+  ],
+  "body": {
+    "kind": "binary",
+    "contentType": "image/png",
+    "size": 5120
+  }
+}

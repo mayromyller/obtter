@@ -1,0 +1,9 @@
+{
+  "type": "network.error",
+  "id": "k3f9a1-18",
+  "time": 1764300005000,
+  "duration": 5000,
+  "method": "GET",
+  "url": "https://api.exemplo.com/usuarios",
+  "reason": "timeout"
+}
