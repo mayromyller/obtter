@@ -1,0 +1,27 @@
+{
+  "name": "obtter-react-native",
+  "version": "0.2.0",
+  "description": "Envia o tráfego de rede e as métricas de desempenho de um app React Native para o inspetor obtter.",
+  "license": "MIT",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": ["dist", "src", "android/build.gradle", "android/src", "react-native.config.cjs", "README.md", "LICENSE"],
+  "sideEffects": false,
+  "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.build.json",
+    "check": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "prepack": "npm run build"
+  },
+  "peerDependencies": {
+    "react-native": ">=0.72"
+  },
+  "peerDependenciesMeta": {
+    "react-native": { "optional": true }
+  },
+  "devDependencies": {
+    "typescript": "~5.9",
+    "vitest": "^5.1.2"
+  }
+}
