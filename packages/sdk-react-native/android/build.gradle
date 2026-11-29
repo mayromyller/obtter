@@ -1,0 +1,51 @@
+// Módulo nativo do obtter-react-native, ligado ao app pelo autolinking.
+// Usa só APIs públicas antigas: um erro aqui quebraria o build do app.
+
+buildscript {
+    // Apps da 0.72 não trazem o plugin do Kotlin na raiz.
+    def kotlinVersion = rootProject.ext.has('kotlinVersion') ? rootProject.ext.get('kotlinVersion') : '1.9.24'
+    repositories {
+        google()
+        mavenCentral()
+    }
+    dependencies {
+        classpath("org.jetbrains.kotlin:kotlin-gradle-plugin:$kotlinVersion")
+    }
+}
+
+def getExtOrDefault(name, defaultValue) {
+    return rootProject.ext.has(name) ? rootProject.ext.get(name) : defaultValue
+}
+
+apply plugin: 'com.android.library'
+
+// O AGP 9 traz o Kotlin embutido; aplicar o plugin de novo seria erro.
+def agpMajor = com.android.Version.ANDROID_GRADLE_PLUGIN_VERSION.tokenize('.')[0].toInteger()
+def builtInKotlin = providers.gradleProperty('android.builtInKotlin').orNull
+if (agpMajor <= 8 || (builtInKotlin != null && !builtInKotlin.toBoolean())) {
+    apply plugin: 'kotlin-android'
+}
+
+android {
+    namespace 'com.obtter.reactnative'
+    compileSdkVersion getExtOrDefault('compileSdkVersion', 34)
+
+    defaultConfig {
+        minSdkVersion getExtOrDefault('minSdkVersion', 21)
+        targetSdkVersion getExtOrDefault('targetSdkVersion', 34)
+    }
+
+    lintOptions {
+        abortOnError false
+    }
+}
+
+repositories {
+    google()
+    mavenCentral()
+}
+
+dependencies {
+    // O plugin do React Native troca pela versão do app.
+    implementation 'com.facebook.react:react-native:+'
+}
