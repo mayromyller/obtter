@@ -12,7 +12,7 @@
 
 [Features](#features) · [Getting started](#getting-started) · [Connect your app](#connect-your-app) · [Development](#development) · [Roadmap](#roadmap)
 
-<img src=".github/assets/screenshot.png" alt="obtter Overview: live FPS, memory and CPU charts above a list of captured network requests" width="900">
+<img src=".github/assets/social-preview.png" alt="obtter: real-time network inspector and logs for React Native/Expo apps. The Overview window shows live FPS, memory and CPU charts above a list of captured network requests" width="900">
 
 </div>
 
