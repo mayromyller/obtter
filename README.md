@@ -194,7 +194,7 @@ There is also a minimal React Native app in [`example/`](example/README.md) for 
 
 ## Contributing
 
-Issues and pull requests are welcome. Before opening a pull request, run the checks in [Development](#development). Commit messages follow [Conventional Commits](https://www.conventionalcommits.org).
+Issues and pull requests are welcome. Before opening a pull request, run the checks in [Development](#development). Commit messages follow [Conventional Commits](https://www.conventionalcommits.org) and are written in English.
 
 ## License
 
