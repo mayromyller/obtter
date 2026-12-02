@@ -1,5 +1,5 @@
 /* obtter. Petróleo e coral: coral marca ação e seleção; verde, âmbar e vermelho indicam estado.
- * Métodos e itens normais são neutros. Especificação visual: design/ (protótipo estático). */
+ * Métodos e itens normais são neutros. */
 :root {
   color-scheme: light;
   --bg: #eef2f1; --panel: #ffffff; --raised: #e4ebe9; --line: #d5dedc;

@@ -181,7 +181,6 @@ There is also a minimal React Native app in [`example/`](example/README.md) for 
 | `protocol/fixtures/` | Protocol examples |
 | `example/` | Example React Native app |
 | `scripts/` | Device simulators |
-| `design/` | Static prototype of the interface |
 
 ## Roadmap
 
