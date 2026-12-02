@@ -5,6 +5,5 @@ src-tauri/gen/
 *.log
 .env
 docs/
-/README.md
 packages/*/dist/
 *.tgz
