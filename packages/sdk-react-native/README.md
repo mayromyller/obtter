@@ -1,69 +1,71 @@
 # obtter-react-native
 
-Envia o tráfego de rede e as métricas de desempenho (FPS, memória e CPU) de um app React Native para o inspetor desktop obtter.
+**English** · [Português (Brasil)](README.pt-BR.md)
 
-Fora de `__DEV__`, `connect()` não faz nada.
+Sends the network traffic and performance metrics (FPS, memory and CPU) of a React Native app to the obtter desktop inspector.
 
-## Instalar
+Outside `__DEV__`, `connect()` does nothing.
 
-O pacote ainda não está no npm. Gere o arquivo no repositório do obtter e instale no seu app:
+## Install
+
+The package is not on npm yet. Pack it in the obtter repository and install it in your app:
 
 ```bash
-# no repositório do obtter
+# in the obtter repository
 pnpm --dir packages/sdk-react-native pack
-# no seu app
-npm install /caminho/para/obtter-react-native-0.2.0.tgz
+# in your app
+npm install /path/to/obtter-react-native-0.2.0.tgz
 ```
 
-No Android, o pacote traz um módulo nativo em Kotlin, ligado pelo autolinking. **Recompile o app** depois de instalar (`npx react-native run-android`); só recarregar o JavaScript não basta. No iOS não há código nativo.
+On Android, the package includes a Kotlin native module, linked by autolinking. **Rebuild the app** after installing (`npx react-native run-android`): reloading the JavaScript is not enough. There is no native code on iOS.
 
-## Usar
+## Usage
 
-No início do arquivo de entrada (`index.js`), antes de importar o app:
+At the top of your entry file (`index.js`), before importing the app:
 
 ```ts
 import Obtter from 'obtter-react-native'
 
 if (__DEV__) {
-  Obtter.connect({ appName: 'Minha Loja' })
+  Obtter.connect({ appName: 'My Store' })
 }
 ```
 
-| Opção | Padrão | Para quê |
+| Option | Default | Purpose |
 |---|---|---|
-| `appName` | obrigatório | Identificar o app no desktop |
-| `host` | `'localhost'` | IP do computador, no caso de Wi-Fi |
-| `port` | `8552` | Porta do desktop |
-| `ignoreUrls` | `[]` | Trechos ou expressões de URLs a não capturar |
-| `redactHeaders` | `[]` | Headers enviados como `***` |
-| `maxBodyBytes` | 2 MB | Limite por body |
-| `performance` | `true` | Coletar FPS, memória e CPU |
+| `appName` | required | Identify the app in the desktop |
+| `host` | `'localhost'` | Your computer's IP, when the device is on Wi-Fi |
+| `port` | `8552` | Desktop port |
+| `ignoreUrls` | `[]` | URL fragments or regular expressions not to capture |
+| `redactHeaders` | `[]` | Headers sent as `***` |
+| `maxBodyBytes` | 2 MB | Limit per body |
+| `performance` | `true` | Collect FPS, memory and CPU |
 
-`Obtter.disconnect()` encerra a conexão e desfaz a instrumentação.
+`Obtter.disconnect()` closes the connection and removes the instrumentation.
 
-No Android, emulador ou USB: `adb reverse tcp:8552 tcp:8552`.
+On Android, emulator or USB: `adb reverse tcp:8552 tcp:8552`.
 
-## O que é capturado
+## What is captured
 
-Tudo o que passa pelo `XMLHttpRequest`: o `fetch` do React Native, o axios e bibliotecas baseadas neles.
+Everything that goes through `XMLHttpRequest`: React Native's `fetch`, axios and libraries built on them.
 
-Não são capturados: bibliotecas de rede nativas, imagens carregadas por componentes nativos e requisições feitas antes do `connect()`.
+Not captured: native networking libraries, images loaded by native components, and requests made before `connect()`.
 
-De binários e arquivos são enviados só tipo, nome e tamanho.
+For binaries and files, only type, name and size are sent.
 
-Headers como `Authorization` são enviados como estão, a menos que listados em `redactHeaders`.
+Headers such as `Authorization` are sent as they are, unless listed in `redactHeaders`.
 
-## Métricas
+## Metrics
 
-Coletadas a cada segundo, só com o desktop conectado e o app em primeiro plano. Não entram na fila: o que acontece sem conexão não é enviado depois.
+Collected every second, only while the desktop is connected and the app is in the foreground. They are not queued: what happens while disconnected is never sent.
 
-| Métrica | Android | iOS |
+| Metric | Android | iOS |
 |---|---|---|
-| UI FPS | Quadros da thread principal (`Choreographer`) | não medida |
-| JS FPS | `requestAnimationFrame` na thread JS | igual |
-| Memória | Residente do processo (RSS) | não medida |
-| CPU | Tempo de CPU do processo; 100% = um núcleo, como no `top` | não medida |
+| UI FPS | Main thread frames (`Choreographer`) | not measured |
+| JS FPS | `requestAnimationFrame` on the JS thread | same |
+| Memory | Process resident memory (RSS) | not measured |
+| CPU | Process CPU time; 100% = one core, as in `top` | not measured |
 
-As taxas usam o tempo realmente decorrido: depois de um travamento da thread JS, a amostra seguinte cobre o travamento inteiro, com JS FPS perto de zero.
+Rates use the time that actually elapsed: after the JS thread freezes, the next sample covers the whole freeze, with JS FPS close to zero.
 
-Medir tem custo: o `requestAnimationFrame` acorda a thread JS a cada quadro, e o `Choreographer`, a thread principal. Para desligar, passe `performance: false`.
+Measuring has a cost: `requestAnimationFrame` wakes the JS thread on every frame, and `Choreographer` wakes the main thread. To turn it off, pass `performance: false`.
