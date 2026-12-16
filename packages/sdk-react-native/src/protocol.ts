@@ -81,6 +81,42 @@ export interface PerformanceSample {
   cpu?: number
 }
 
+export type LogLevel = 'verbose' | 'debug' | 'info' | 'warn' | 'error' | 'fatal'
+
+/** Uma entrada do logcat. Linhas seguidas com o mesmo cabeçalho viram uma só (pilhas). */
+export interface LogEntry {
+  /** Relógio do aparelho quando o log foi escrito, em ms, com fração. */
+  time: number
+  level: LogLevel
+  tag: string
+  message: string
+  pid?: number
+  tid?: number
+  /** A mensagem passou do limite e foi cortada. */
+  truncated?: boolean
+  /** Veio do buffer de crash: escrita pelo processo anterior do app, que caiu. */
+  previousRun?: boolean
+}
+
+/** Logs nativos do app. Só é enviado com a conexão aberta; nunca entra na fila. */
+export interface NativeLogs {
+  type: 'native.logs'
+  entries: LogEntry[]
+  /** Linhas descartadas pelo buffer nativo desde o lote anterior. */
+  dropped: number
+}
+
+/**
+ * Enviado a cada abertura da conexão, logo depois do `hello`.
+ * Um SDK que nunca envia este evento não captura logs nativos (versão antiga).
+ */
+export interface NativeLogsStatus {
+  type: 'native.logs.status'
+  capturing: boolean
+  /** Por que não captura. */
+  reason?: string
+}
+
 /** Eventos descartados pela fila enquanto não havia conexão. */
 export interface Dropped {
   type: 'dropped'
@@ -88,4 +124,4 @@ export interface Dropped {
 }
 
 export type NetworkMessage = NetworkRequest | NetworkResponse | NetworkError
-export type Message = Hello | NetworkMessage | PerformanceSample | Dropped
+export type Message = Hello | NetworkMessage | PerformanceSample | NativeLogs | NativeLogsStatus | Dropped

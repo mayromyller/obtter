@@ -9,6 +9,9 @@ import response from '../../../protocol/fixtures/network-response.json'
 import hello from '../../../protocol/fixtures/hello.json'
 import sample from '../../../protocol/fixtures/performance-sample.json'
 import jsOnly from '../../../protocol/fixtures/performance-sample-js-only.json'
+import logs from '../../../protocol/fixtures/native-logs.json'
+import logsStatus from '../../../protocol/fixtures/native-logs-status.json'
+import logsUnavailable from '../../../protocol/fixtures/native-logs-status-unavailable.json'
 
 const url = 'https://api.exemplo.com/usuarios'
 const json = (text: string) => ({ kind: 'text', text, size: text.length, truncated: false }) as const
@@ -51,6 +54,22 @@ const expected: [unknown, Message][] = [
   } satisfies Message],
   [jsOnly, { type: 'performance.sample', time: 1764300006200, interval: 5200, jsFps: 0.4 } satisfies Message],
   [dropped, { type: 'dropped', count: 12 } satisfies Message],
+  [logs, {
+    type: 'native.logs', dropped: 3,
+    entries: [
+      { time: 1764300000123.456, level: 'info', tag: 'ReactNativeJS', pid: 4242, tid: 4280, message: 'Running "MinhaLoja"' },
+      {
+        time: 1764300001500.25, level: 'error', tag: 'ReactNative', pid: 4242, tid: 4242,
+        message: 'Failed to load image\njava.io.IOException: HTTP 404\n\tat com.minhaloja.ImageLoader.fetch(ImageLoader.java:112)',
+      },
+      {
+        time: 1764299000000, level: 'fatal', tag: 'AndroidRuntime', pid: 4100, tid: 4100,
+        message: 'FATAL EXCEPTION: main\nProcess: com.minhaloja, PID: 4100\njava.lang.IllegalStateException: boom', previousRun: true,
+      },
+    ],
+  } satisfies Message],
+  [logsStatus, { type: 'native.logs.status', capturing: true } satisfies Message],
+  [logsUnavailable, { type: 'native.logs.status', capturing: false, reason: 'Precisa do Android 7.0 ou mais novo.' } satisfies Message],
 ]
 
 describe('protocolo', () => {

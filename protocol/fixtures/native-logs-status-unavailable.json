@@ -1,0 +1,5 @@
+{
+  "type": "native.logs.status",
+  "capturing": false,
+  "reason": "Precisa do Android 7.0 ou mais novo."
+}
