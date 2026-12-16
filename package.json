@@ -11,7 +11,8 @@
     "test": "vitest run",
     "tauri": "tauri",
     "simulate:network": "node scripts/simulate-network.mjs",
-    "simulate:performance": "node scripts/simulate-performance.mjs"
+    "simulate:performance": "node scripts/simulate-performance.mjs",
+    "simulate:logs": "node scripts/simulate-native-logs.mjs"
   },
   "dependencies": {
     "@fontsource-variable/instrument-sans": "5.3.0",
