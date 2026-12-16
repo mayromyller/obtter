@@ -52,9 +52,9 @@ export class Connection {
   }
 
   /** Envia só com a conexão aberta. Nunca vai para a fila nem conta como descarte. */
-  sendLive(message: Message): void {
-    if (this.closed || this.socket?.readyState !== OPEN) return
-    this.transmit(JSON.stringify(message))
+  sendLive(message: Message): boolean {
+    if (this.closed || this.socket?.readyState !== OPEN) return false
+    return this.transmit(JSON.stringify(message))
   }
 
   close(): void {

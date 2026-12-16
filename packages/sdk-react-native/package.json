@@ -1,7 +1,7 @@
 {
   "name": "obtter-react-native",
-  "version": "0.2.0",
-  "description": "Envia o tráfego de rede e as métricas de desempenho de um app React Native para o inspetor obtter.",
+  "version": "0.3.0",
+  "description": "Envia o tráfego de rede, as métricas de desempenho e os logs nativos de um app React Native para o inspetor obtter.",
   "license": "MIT",
   "type": "module",
   "main": "dist/index.js",

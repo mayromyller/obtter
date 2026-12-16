@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createClient, metroPattern, type Environment } from '../src/client'
-import { FakeSocket, fakeXhrClass } from './fakes'
+import { LOG_REASONS } from '../src/logs/pump'
+import { FakeLogs, FakeSocket, fakeXhrClass, logcatLine } from './fakes'
 
 function setup(extra: Partial<Environment> = {}) {
   const Xhr = fakeXhrClass()
@@ -187,5 +188,60 @@ describe('métricas', () => {
     client.connect({ appName: 'Loja' })
     expect(sockets).toEqual([])
     expect(native.start).not.toHaveBeenCalled()
+  })
+})
+
+describe('logs nativos no cliente', () => {
+  afterEach(() => vi.useRealTimers())
+
+  it('informa o status ao abrir e envia os logs sem passar pela fila', async () => {
+    vi.useFakeTimers()
+    const native = new FakeLogs()
+    const { client, sockets } = setup({ nativeLogs: { native } })
+    client.connect({ appName: 'Loja' })
+    const { socket } = sockets[0]!
+    native.lines = [logcatLine('1764300000.000001', 1, 'W', 'OkHttp', 'lento'), logcatLine('1764300000.5', 1, 'I', 'A', 'b')]
+    socket.open()
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(socket.sent.map((m) => m.type)).toEqual(['hello', 'native.logs.status', 'native.logs', 'native.logs'])
+    expect(socket.sent[2].entries[0]).toMatchObject({ level: 'warn', tag: 'OkHttp', message: 'lento' })
+
+    socket.drop()
+    expect(native.stopped).toBe(1)
+    await vi.advanceTimersByTimeAsync(600)
+    const next = sockets[1]!.socket
+    next.open()
+    await vi.advanceTimersByTimeAsync(0)
+    // Nada ficou na fila durante a queda; o status é informado de novo.
+    expect(next.sent.map((m) => m.type)).toEqual(['hello', 'native.logs.status'])
+  })
+
+  it('explica por que não captura', async () => {
+    vi.useFakeTimers()
+    const native = new FakeLogs()
+    const off = setup({ nativeLogs: { native } })
+    off.client.connect({ appName: 'Loja', nativeLogs: false })
+    off.sockets[0]!.socket.open()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(off.sockets[0]!.socket.sent[1]).toEqual({ type: 'native.logs.status', capturing: false, reason: LOG_REASONS.disabled })
+    expect(native.started).toBe(0)
+    off.client.disconnect()
+
+    const ios = setup({ nativeLogs: { native: null }, device: { name: 'iPhone', platform: 'ios', osVersion: '18' } })
+    ios.client.connect({ appName: 'Loja' })
+    ios.sockets[0]!.socket.open()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(ios.sockets[0]!.socket.sent[1]).toMatchObject({ capturing: false, reason: LOG_REASONS.ios })
+  })
+
+  it('disconnect para a captura', async () => {
+    vi.useFakeTimers()
+    const native = new FakeLogs()
+    const { client, sockets } = setup({ nativeLogs: { native } })
+    client.connect({ appName: 'Loja' })
+    sockets[0]!.socket.open()
+    await vi.advanceTimersByTimeAsync(0)
+    client.disconnect()
+    expect(native.stopped).toBe(1)
   })
 })

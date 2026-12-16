@@ -1,10 +1,11 @@
 // A API pública sem dependência direta do React Native, para poder ser testada.
 import { Connection, type Socket } from './connection'
+import { LOG_REASONS, LogPump, type NativeLogsModule } from './logs/pump'
 import { install } from './network/interceptor'
 import { Sampler, type NativePerformance } from './performance/sampler'
 import { PROTOCOL_VERSION } from './protocol'
 
-export const SDK_VERSION = '0.2.0'
+export const SDK_VERSION = '0.3.0'
 
 export interface ConnectOptions {
   /** Identifica o app no desktop. */
@@ -19,6 +20,8 @@ export interface ConnectOptions {
   maxBodyBytes?: number
   /** FPS, memória e CPU, coletados só com o desktop conectado e o app em primeiro plano. Padrão: `true`. */
   performance?: boolean
+  /** Logs nativos do app (logcat do próprio processo, só no Android), com o desktop conectado. Padrão: `true`. */
+  nativeLogs?: boolean
 }
 
 export interface AppStateLike {
@@ -36,6 +39,11 @@ export interface PerformanceEnvironment {
   appState: AppStateLike
 }
 
+export interface NativeLogsEnvironment {
+  /** `null` sem o módulo nativo (iOS, ou app que não foi recompilado). */
+  native: NativeLogsModule | null
+}
+
 export interface Environment {
   dev: boolean
   device: { name: string; platform: string; osVersion: string }
@@ -46,6 +54,15 @@ export interface Environment {
   warn: (message: string) => void
   /** Ausente, não há coleta de métricas. */
   performance?: PerformanceEnvironment
+  /** Ausente, não há captura de logs nativos nem status. */
+  nativeLogs?: NativeLogsEnvironment
+}
+
+function logsReason(enabled: boolean, platform: string): string {
+  if (!enabled) return LOG_REASONS.disabled
+  if (platform === 'ios') return LOG_REASONS.ios
+  if (platform !== 'android') return LOG_REASONS.platform
+  return LOG_REASONS.missing
 }
 
 /** Só endereços do próprio Metro; padrões amplos esconderiam APIs reais. */
@@ -76,6 +93,7 @@ export function createClient(environment: () => Environment) {
 
       const session = Math.random().toString(36).slice(2, 8)
       let sampler: Sampler | undefined
+      let pump: LogPump | undefined
       let open = false
       let foreground = true
       // A coleta só roda com alguém olhando: conexão aberta e app em primeiro plano.
@@ -101,8 +119,19 @@ export function createClient(environment: () => Environment) {
         onOpenChange: (value) => {
           open = value
           update()
+          if (value) pump?.open()
+          else pump?.close()
         },
       })
+      if (env.nativeLogs) {
+        const enabled = options.nativeLogs !== false
+        pump = new LogPump({
+          native: enabled ? env.nativeLogs.native : null,
+          reason: logsReason(enabled, env.device.platform),
+          send: (message) => connection.sendLive(message),
+          now: Date.now,
+        })
+      }
       const perf = options.performance === false ? undefined : env.performance
       let appState: { remove(): void } | undefined
       if (perf) {
@@ -131,6 +160,7 @@ export function createClient(environment: () => Environment) {
         uninstall()
         appState?.remove()
         sampler?.stop()
+        pump?.dispose()
         connection.close()
       }
     } catch (error) {

@@ -1,4 +1,37 @@
 import type { Socket } from '../src/connection'
+import type { NativeLogsModule } from '../src/logs/pump'
+
+/** Linha no formato `logcat -v threadtime -v epoch -v usec`. */
+export function logcatLine(time: string, tid: number, level: string, tag: string, message: string, pid = 4242) {
+  return `${time} ${String(pid).padStart(5)} ${String(tid).padStart(5)} ${level} ${tag.padEnd(8)}: ${message}`
+}
+
+export class FakeLogs implements NativeLogsModule {
+  started = 0
+  stopped = 0
+  lines: string[] = []
+  dropped = 0
+  crashes: string[] = []
+  failStart: Error | null = null
+  async start() {
+    if (this.failStart) throw this.failStart
+    this.started++
+  }
+  stop() {
+    this.stopped++
+  }
+  async drain() {
+    const result = { lines: this.lines, dropped: this.dropped }
+    this.lines = []
+    this.dropped = 0
+    return result
+  }
+  async readCrashes() {
+    const lines = this.crashes
+    this.crashes = []
+    return { lines }
+  }
+}
 
 export class FakeSocket implements Socket {
   readyState = 0

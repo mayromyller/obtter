@@ -1,5 +1,6 @@
 import { AppState, NativeModules, Platform } from 'react-native'
 import { createClient, type ConnectOptions } from './client'
+import { NATIVE_LOGS_MODULE, nativeLogsModule } from './logs/native'
 import { NATIVE_MODULE, nativePerformance } from './performance/native'
 
 export type { ConnectOptions }
@@ -32,6 +33,7 @@ const Obtter = createClient(() => ({
     monotonic: () => globalThis.performance?.now?.() ?? Date.now(),
     appState: AppState,
   },
+  nativeLogs: { native: nativeLogsModule(NativeModules[NATIVE_LOGS_MODULE]) },
 }))
 
 export const { connect, disconnect } = Obtter
