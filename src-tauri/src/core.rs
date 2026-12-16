@@ -6,6 +6,7 @@ use serde::Serialize;
 
 use crate::delta::Delta;
 use crate::devices::{ConnId, Device, Registry};
+use crate::logs::store as logs;
 use crate::network::store::{Stage, Store, Summary};
 use crate::performance::store as performance;
 use crate::protocol::{self, Event, NetworkEvent};
@@ -38,6 +39,7 @@ pub struct UiBatch {
     pub server: Option<ServerStatus>,
     pub network: Option<ListBatch<Summary>>,
     pub performance: Option<performance::Batch>,
+    pub logs: Option<ListBatch<logs::Entry>>,
 }
 
 #[derive(Debug, Serialize)]
@@ -52,6 +54,7 @@ pub struct Core {
     pub network: Store,
     network_delta: Delta,
     pub performance: performance::Store,
+    pub logs: logs::Store,
     devices_dirty: bool,
     server: ServerStatus,
     server_dirty: bool,
@@ -94,6 +97,17 @@ impl Core {
                 if let Some(device_id) = self.devices.device_of(conn) {
                     self.performance.push(device_id, sample, now_ms());
                 }
+            }
+            Event::NativeLogs(batch) => {
+                if let Some(device_id) = self.devices.device_of(conn) {
+                    self.logs.push(device_id, batch.entries, now_ms());
+                }
+                if batch.dropped > 0 {
+                    self.devices_dirty |= self.devices.logs_dropped(conn, batch.dropped);
+                }
+            }
+            Event::NativeLogsStatus(status) => {
+                self.devices_dirty |= self.devices.set_logs_status(conn, status);
             }
             Event::Dropped { count } => self.devices_dirty |= self.devices.dropped(conn, count),
             Event::Unknown => {}
@@ -142,6 +156,10 @@ impl Core {
         self.performance.clear(device_id);
     }
 
+    pub fn clear_logs(&mut self, device_id: Option<&str>) {
+        self.logs.clear(device_id);
+    }
+
     pub fn server_status(&self) -> &ServerStatus {
         &self.server
     }
@@ -165,6 +183,10 @@ impl Core {
                 removed: Vec::new(),
             }),
             performance: Some(self.performance.snapshot()),
+            logs: Some(ListBatch {
+                upserted: self.logs.snapshot(),
+                removed: Vec::new(),
+            }),
         }
     }
 
@@ -173,6 +195,7 @@ impl Core {
             && !self.server_dirty
             && self.network_delta.is_empty()
             && !self.performance.has_changes()
+            && !self.logs.has_changes()
         {
             return None;
         }
@@ -195,6 +218,10 @@ impl Core {
                 .performance
                 .has_changes()
                 .then(|| self.performance.take_changes()),
+            logs: self.logs.has_changes().then(|| {
+                let (upserted, removed) = self.logs.take_changes();
+                ListBatch { upserted, removed }
+            }),
         })
     }
 }

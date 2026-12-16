@@ -2,7 +2,7 @@
 //! `packages/sdk-react-native/src/protocol.ts` e os exemplos em `protocol/fixtures/`.
 //! Cada funcionalidade acrescenta suas variantes em `Event`.
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 pub const VERSION: u32 = 1;
 pub const CLOSE_UNSUPPORTED_VERSION: u16 = 4001;
@@ -20,6 +20,10 @@ pub enum Event {
     NetworkError(NetworkEvent),
     #[serde(rename = "performance.sample")]
     PerformanceSample(PerformanceSample),
+    #[serde(rename = "native.logs")]
+    NativeLogs(NativeLogs),
+    #[serde(rename = "native.logs.status")]
+    NativeLogsStatus(NativeLogsStatus),
     #[serde(rename = "dropped")]
     Dropped { count: u64 },
     /// Tipos de versões futuras são ignorados.
@@ -149,6 +153,48 @@ pub struct PerformanceSample {
     pub cpu: Option<f64>,
 }
 
+/// Lote de logs nativos. Uma entrada inválida é descartada sem derrubar as outras.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct NativeLogs {
+    #[serde(deserialize_with = "lenient_entries")]
+    pub entries: Vec<LogLine>,
+    /// Linhas descartadas pelo buffer do SDK desde o lote anterior.
+    pub dropped: u64,
+}
+
+/// Uma entrada do logcat, já agrupada pelo SDK. O store normaliza os campos.
+#[derive(Debug, Default, Clone, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct LogLine {
+    /// Relógio do aparelho, em ms. `NaN` chega como `null`.
+    pub time: Option<f64>,
+    pub level: String,
+    pub tag: String,
+    pub message: String,
+    pub pid: Option<u32>,
+    pub tid: Option<u32>,
+    pub truncated: bool,
+    /// Do buffer de crash: escrita pelo processo anterior do app.
+    pub previous_run: bool,
+}
+
+/// Se o SDK captura logs nativos nesta sessão e, se não, por quê.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NativeLogsStatus {
+    pub capturing: bool,
+    #[serde(default)]
+    pub reason: Option<String>,
+}
+
+fn lenient_entries<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<LogLine>, D::Error> {
+    let values = Vec::<serde_json::Value>::deserialize(deserializer)?;
+    Ok(values
+        .into_iter()
+        .filter_map(|value| serde_json::from_value(value).ok())
+        .collect())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -215,6 +261,41 @@ mod tests {
         assert_eq!(js_only.js_fps, Some(0.4));
         assert_eq!(js_only.ui_fps, None);
         assert_eq!(js_only.memory, None);
+
+        let Event::NativeLogs(logs) = fixture!("native-logs") else {
+            panic!("native logs")
+        };
+        assert_eq!(logs.dropped, 3);
+        assert_eq!(logs.entries.len(), 3);
+        assert_eq!(logs.entries[0].time, Some(1764300000123.456));
+        assert_eq!(logs.entries[1].level, "error");
+        assert!(logs.entries[1].message.contains("\n\tat "));
+        assert_eq!(logs.entries[2].tid, Some(4100));
+        assert!(logs.entries[2].previous_run);
+        assert!(!logs.entries[0].previous_run);
+
+        assert!(
+            matches!(fixture!("native-logs-status"), Event::NativeLogsStatus(s) if s.capturing && s.reason.is_none())
+        );
+        assert!(
+            matches!(fixture!("native-logs-status-unavailable"), Event::NativeLogsStatus(s)
+                if !s.capturing && s.reason.as_deref().is_some_and(|r| r.contains("7.0")))
+        );
+    }
+
+    #[test]
+    fn a_bad_log_entry_does_not_drop_the_batch() {
+        let text = r#"{"type":"native.logs","entries":[
+            {"time":null,"level":"warn","tag":"A","message":"sem hora"},
+            {"time":"ontem","message":"hora inválida"},
+            {"level":"info","message":"ok","pid":-1}
+        ]}"#;
+        let Ok(Event::NativeLogs(logs)) = serde_json::from_str::<Event>(text) else {
+            panic!("lote")
+        };
+        assert_eq!(logs.entries.len(), 1);
+        assert_eq!(logs.entries[0].time, None);
+        assert_eq!(logs.dropped, 0);
     }
 
     #[test]

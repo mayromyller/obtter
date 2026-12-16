@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use serde::Serialize;
 
-use crate::protocol::Hello;
+use crate::protocol::{Hello, NativeLogsStatus};
 
 pub type ConnId = u64;
 
@@ -20,6 +20,10 @@ pub struct Device {
     pub connected: bool,
     /// Eventos que o SDK descartou por falta de conexão.
     pub dropped: u64,
+    /// Captura de logs nativos informada pelo SDK nesta sessão. `None`: SDK sem logs nativos.
+    pub native_logs: Option<NativeLogsStatus>,
+    /// Linhas de log que o buffer nativo do SDK descartou.
+    pub logs_dropped: u64,
     /// Id enviado pelo SDK no carregamento mais recente do app.
     #[serde(skip)]
     session: String,
@@ -73,6 +77,8 @@ impl Registry {
                 sdk: None,
                 connected: true,
                 dropped: 0,
+                native_logs: None,
+                logs_dropped: 0,
                 session: String::new(),
             });
             self.devices.len() - 1
@@ -89,6 +95,8 @@ impl Registry {
             None => name,
         });
         device.connected = true;
+        // O SDK informa de novo logo depois do `hello`; até lá, não se sabe.
+        device.native_logs = None;
         self.connections.insert(conn, device.id.clone());
     }
 
@@ -106,15 +114,23 @@ impl Registry {
             .expect("sempre há um id livre")
     }
 
+    fn device_mut(&mut self, conn: ConnId) -> Option<&mut Device> {
+        let id = self.connections.get(&conn)?;
+        self.devices.iter_mut().find(|d| &d.id == id)
+    }
+
     pub fn dropped(&mut self, conn: ConnId, count: u64) -> bool {
-        let Some(id) = self.connections.get(&conn) else {
-            return false;
-        };
-        let Some(device) = self.devices.iter_mut().find(|d| &d.id == id) else {
-            return false;
-        };
-        device.dropped += count;
-        true
+        self.device_mut(conn).map(|d| d.dropped += count).is_some()
+    }
+
+    pub fn logs_dropped(&mut self, conn: ConnId, count: u64) -> bool {
+        self.device_mut(conn).map(|d| d.logs_dropped += count).is_some()
+    }
+
+    pub fn set_logs_status(&mut self, conn: ConnId, status: NativeLogsStatus) -> bool {
+        self.device_mut(conn)
+            .map(|d| d.native_logs = Some(status))
+            .is_some()
     }
 
     /// Retorna o dispositivo que ficou sem nenhuma conexão, se houver.
@@ -213,5 +229,26 @@ mod tests {
         assert!(registry.dropped(1, 5));
         assert!(registry.dropped(1, 2));
         assert_eq!(registry.list()[0].dropped, 7);
+    }
+
+    #[test]
+    fn logs_status_belongs_to_the_session_and_drops_add_up() {
+        let mut registry = Registry::default();
+        let status = NativeLogsStatus {
+            capturing: true,
+            reason: None,
+        };
+        assert!(!registry.set_logs_status(1, status.clone()));
+        registry.hello(1, hello("s1", "Pixel"));
+        assert!(registry.set_logs_status(1, status.clone()));
+        assert!(registry.logs_dropped(1, 4));
+        assert!(registry.logs_dropped(1, 1));
+        assert_eq!(registry.list()[0].native_logs, Some(status));
+        registry.close(1);
+        // Um reload volta sem status até o SDK informar.
+        registry.hello(2, hello("s2", "Pixel"));
+        let device = &registry.list()[0];
+        assert_eq!(device.native_logs, None);
+        assert_eq!(device.logs_dropped, 5);
     }
 }

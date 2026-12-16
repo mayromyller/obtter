@@ -5,6 +5,7 @@ use std::collections::{HashMap, VecDeque};
 use serde::Serialize;
 
 use crate::protocol::{Body, FailureReason, FormField, Headers, NetworkEvent};
+use crate::text::truncate;
 
 const MAX_URL: usize = 64 * 1024;
 
@@ -313,20 +314,6 @@ fn limit_body(body: Body, limit: usize) -> Body {
         }
         other => other,
     }
-}
-
-/// Corta em até `limit` bytes sem partir um caractere UTF-8.
-fn truncate(mut text: String, limit: usize) -> (String, bool) {
-    if text.len() <= limit {
-        return (text, false);
-    }
-    let mut end = limit;
-    while !text.is_char_boundary(end) {
-        end -= 1;
-    }
-    text.truncate(end);
-    text.shrink_to_fit();
-    (text, true)
 }
 
 #[cfg(test)]

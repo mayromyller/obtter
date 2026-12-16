@@ -1,10 +1,12 @@
 mod core;
 mod delta;
 mod devices;
+mod logs;
 mod network;
 mod performance;
 mod protocol;
 mod server;
+mod text;
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -49,6 +51,11 @@ fn clear_performance(app: State<'_, App>, device_id: Option<String>) {
         .lock()
         .unwrap()
         .clear_performance(device_id.as_deref());
+}
+
+#[tauri::command]
+fn clear_logs(app: State<'_, App>, device_id: Option<String>) {
+    app.core.lock().unwrap().clear_logs(device_id.as_deref());
 }
 
 #[tauri::command]
@@ -105,6 +112,7 @@ pub fn run() {
             get_detail,
             clear_network,
             clear_performance,
+            clear_logs,
             set_lan_access
         ])
         .run(tauri::generate_context!())

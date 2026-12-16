@@ -177,23 +177,32 @@ mod tests {
         for message in [
             // Antes do `hello`, é ignorada.
             r#"{"type":"network.request","id":"0","method":"GET","url":"u","time":1}"#,
+            r#"{"type":"native.logs","entries":[{"message":"antes do hello"}]}"#,
             "isto não é json",
             include_str!("../../../protocol/fixtures/performance-sample.json"),
             include_str!("../../../protocol/fixtures/hello.json"),
             r#"{"type":"network.request","id":"1","method":"GET","url":"u","time":1}"#,
             include_str!("../../../protocol/fixtures/performance-sample.json"),
+            include_str!("../../../protocol/fixtures/native-logs-status.json"),
+            include_str!("../../../protocol/fixtures/native-logs.json"),
         ] {
             client.send(Message::text(message)).await.unwrap();
         }
         wait_for(&core, |c| c.network.summaries().len() == 1).await;
         wait_for(&core, |c| c.performance.samples("k3f9a1").len() == 1).await;
+        wait_for(&core, |c| c.logs.entries("k3f9a1").len() == 3).await;
         let batch = core.lock().unwrap().flush().unwrap();
+        let logs = batch.logs.unwrap();
+        assert_eq!(logs.upserted.len(), 3);
+        assert!(logs.upserted[2].previous_run);
         let performance = batch.performance.unwrap();
         assert_eq!(performance.appended[0].device_id, "k3f9a1");
         assert_eq!(performance.appended[0].samples[0].cpu, Some(23.5));
         let devices = core.lock().unwrap().snapshot().devices.unwrap();
         assert_eq!(devices[0].app_name.as_deref(), Some("Minha Loja"));
         assert!(devices[0].connected);
+        assert!(devices[0].native_logs.as_ref().unwrap().capturing);
+        assert_eq!(devices[0].logs_dropped, 3);
 
         client.close(None).await.unwrap();
         wait_for(&core, |c| {
