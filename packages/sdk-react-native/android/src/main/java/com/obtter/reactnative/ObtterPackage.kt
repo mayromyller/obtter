@@ -12,7 +12,7 @@ import com.facebook.react.uimanager.ViewManager
 class ObtterPackage : ReactPackage {
     @Suppress("OVERRIDE_DEPRECATION", "DEPRECATION")
     override fun createNativeModules(reactContext: ReactApplicationContext): List<NativeModule> =
-        listOf(ObtterPerformanceModule(reactContext))
+        listOf(ObtterPerformanceModule(reactContext), ObtterLogsModule(reactContext))
 
     override fun createViewManagers(reactContext: ReactApplicationContext): List<ViewManager<*, *>> =
         emptyList()
