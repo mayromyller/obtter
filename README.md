@@ -4,7 +4,7 @@
 
 # obtter
 
-**Desktop inspector for React Native apps: live network traffic and performance (FPS, memory, CPU).**
+**Desktop inspector for React Native apps: live network traffic, performance (FPS, memory, CPU) and native logs.**
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-ff8a5c.svg)](LICENSE)
 [![Status: early development](https://img.shields.io/badge/status-early%20development-0d1719.svg)](#roadmap)
@@ -18,7 +18,7 @@
 
 ## About
 
-obtter is a desktop app that shows what your React Native app is doing while you develop it. A small SDK in your app streams every HTTP request and a live performance sample to obtter. You see them in one window, for one or several devices at once.
+obtter is a desktop app that shows what your React Native app is doing while you develop it. A small SDK in your app streams every HTTP request, a live performance sample and the app's native logs to obtter. You see them in one window, for one or several devices at once.
 
 Everything stays on your machine, in memory. Nothing is sent anywhere else.
 
@@ -27,7 +27,7 @@ Everything stays on your machine, in memory. Nothing is sent anywhere else.
 
 ## Features
 
-**Overview.** Performance and network side by side, with the request detail next to them.
+**Overview.** Performance, network and native logs side by side, with the request detail next to them.
 
 **Network Inspector**
 - Captures everything that goes through `XMLHttpRequest`: React Native's `fetch`, axios and libraries built on them.
@@ -43,6 +43,13 @@ Everything stays on your machine, in memory. Nothing is sent anywhere else.
 - A card per metric with a sparkline, and a chart over 30 s, 1 min or 5 min.
 - Freezes are visible: after the JS thread blocks, the next sample covers the whole stall.
 
+**Native Logs**
+- The app's own logcat on Android: native modules, React Native internals and libraries such as OkHttp.
+- A stack trace arrives as one entry, with the time it was written, down to the microsecond.
+- When a native crash takes the app down, its stack shows up on the next launch, marked as the previous run, once.
+- Search the tag and the message, and filter by level. `console.log` lines (tag `ReactNativeJS`) are hidden by default.
+- Copy the message, the logcat line, or a summary ready to paste into a conversation with an agent.
+
 **Devices.** Connect several devices at once and look at all of them or just one.
 
 **Local by default.** The desktop only accepts connections from the same machine. Devices on Wi-Fi need you to turn network access on.
@@ -55,7 +62,7 @@ flowchart LR
   core -- "batched updates" --> ui["obtter UI<br/>(Svelte)"]
 ```
 
-- **SDK** ([`packages/sdk-react-native`](packages/sdk-react-native/README.md)): wraps `XMLHttpRequest` and samples performance. On Android, a small Kotlin module reads UI frames, memory and CPU. It queues network events while offline and reconnects on its own.
+- **SDK** ([`packages/sdk-react-native`](packages/sdk-react-native/README.md)): wraps `XMLHttpRequest` and samples performance. On Android, a small Kotlin module reads UI frames, memory, CPU and the app's own logcat. It queues network events while offline and reconnects on its own.
 - **Backend** (`src-tauri/`): runs the WebSocket server, keeps a bounded in-memory store per device and sends the UI only what changed.
 - **UI** (`src/`): Svelte 5 interface rendered by Tauri's webview.
 - **Protocol** ([`protocol/fixtures`](protocol/fixtures)): one JSON example per event. Both the SDK and the backend test against them.
@@ -67,6 +74,7 @@ flowchart LR
 | Network | ✅ | ✅ |
 | JS FPS | ✅ | ✅ |
 | UI FPS, memory, CPU | ✅ | — |
+| Native logs | ✅ (7.0+) | — |
 
 The desktop app is developed and tested on Linux. Tauri also builds for macOS and Windows, but those are untested.
 
@@ -96,7 +104,7 @@ To build an installable package (`.deb`, `.rpm`, AppImage and so on), run `pnpm 
 pnpm --dir packages/sdk-react-native pack
 
 # in your app
-npm install /path/to/obtter-react-native-0.2.0.tgz
+npm install /path/to/obtter-react-native-0.3.0.tgz
 ```
 
 On Android, **rebuild the app** after installing (`npx react-native run-android`, or a development build with Expo). The SDK ships native code, so reloading JavaScript is not enough.
@@ -122,6 +130,7 @@ Outside `__DEV__`, `connect()` does nothing. `Obtter.disconnect()` closes the co
 | `redactHeaders` | `[]` | Headers sent as `***` |
 | `maxBodyBytes` | 2 MB | Limit per body |
 | `performance` | `true` | Collect FPS, memory and CPU |
+| `nativeLogs` | `true` | Send the app's native logs (Android) |
 
 **3. Reach the desktop** from where the app runs:
 
@@ -145,13 +154,24 @@ The same panel picks which device to show: all of them or a single one.
 | `c` / `u` | Copy the response body / the cURL |
 | `x`, `x` | Clear (respects the selected device) |
 
+**Native Logs**
+
+| Key | Action |
+|---|---|
+| `↑` `↓` | Move through log entries |
+| `Enter` / `Esc` | Open / close the detail |
+| `/` | Search the tag and the message |
+| `c` | Copy the message |
+| `x`, `x` | Clear (respects the selected device) |
+
 **Performance:** with a chart focused, `←` `→` step through samples and `Esc` returns to the current value.
 
 ## Privacy and limits
 
-- Data lives only in memory and is gone when obtter closes: up to 1,000 requests or 100 MB, bodies above 2 MB truncated, and 5 minutes of metrics per device.
+- Data lives only in memory and is gone when obtter closes: up to 1,000 requests or 100 MB, bodies above 2 MB truncated, 5 minutes of metrics per device, and 10,000 log entries or 10 MB per device (messages above 32 KB truncated).
 - For binary bodies and files, the SDK sends only type, name and size.
 - Headers such as `Authorization` are shown on screen and in copied cURL commands. List them in `redactHeaders` to hide them.
+- Native logs can contain tokens and personal data. They are not masked; like everything else, they stay in memory.
 - When network access is on there is **no authentication**, so turn it on only on networks you trust.
 - The port can be changed with the `OBTTER_PORT` environment variable.
 
@@ -169,6 +189,7 @@ You don't need a phone to try changes. With obtter open, these scripts act like 
 ```bash
 pnpm simulate:network        # request scenarios from two devices; accepts "burst" and "keep"
 pnpm simulate:performance    # metrics from several devices; pass seconds (0 = until Ctrl+C)
+pnpm simulate:logs           # native logs from three devices, with a burst; pass seconds (0 = until Ctrl+C)
 ```
 
 There is also a minimal React Native app in [`example/`](example/README.md) for testing the SDK end to end.
@@ -187,7 +208,7 @@ There is also a minimal React Native app in [`example/`](example/README.md) for 
 - [x] Network Inspector
 - [x] Live performance (FPS, memory, CPU)
 - [x] Overview
-- [ ] Native Logs
+- [x] Native Logs
 - [ ] Pause and resume capture
 - [ ] Publish the SDK to npm
 

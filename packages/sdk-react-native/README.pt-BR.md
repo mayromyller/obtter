@@ -2,7 +2,7 @@
 
 [English](README.md) · **Português (Brasil)**
 
-Envia o tráfego de rede e as métricas de desempenho (FPS, memória e CPU) de um app React Native para o inspetor desktop obtter.
+Envia o tráfego de rede, as métricas de desempenho (FPS, memória e CPU) e os logs nativos de um app React Native para o inspetor desktop obtter.
 
 Fora de `__DEV__`, `connect()` não faz nada.
 
@@ -14,7 +14,7 @@ O pacote ainda não está no npm. Gere o arquivo no repositório do obtter e ins
 # no repositório do obtter
 pnpm --dir packages/sdk-react-native pack
 # no seu app
-npm install /caminho/para/obtter-react-native-0.2.0.tgz
+npm install /caminho/para/obtter-react-native-0.3.0.tgz
 ```
 
 No Android, o pacote traz um módulo nativo em Kotlin, ligado pelo autolinking. **Recompile o app** depois de instalar (`npx react-native run-android`); só recarregar o JavaScript não basta. No iOS não há código nativo.
@@ -40,6 +40,7 @@ if (__DEV__) {
 | `redactHeaders` | `[]` | Headers enviados como `***` |
 | `maxBodyBytes` | 2 MB | Limite por body |
 | `performance` | `true` | Coletar FPS, memória e CPU |
+| `nativeLogs` | `true` | Enviar os logs nativos do app (Android) |
 
 `Obtter.disconnect()` encerra a conexão e desfaz a instrumentação.
 
@@ -69,3 +70,15 @@ Coletadas a cada segundo, só com o desktop conectado e o app em primeiro plano.
 As taxas usam o tempo realmente decorrido: depois de um travamento da thread JS, a amostra seguinte cobre o travamento inteiro, com JS FPS perto de zero.
 
 Medir tem custo: o `requestAnimationFrame` acorda a thread JS a cada quadro, e o `Choreographer`, a thread principal. Para desligar, passe `performance: false`.
+
+## Logs nativos
+
+No Android 7.0 ou mais novo, com o desktop conectado, o SDK lê o logcat do próprio app (`logcat --pid`): módulos nativos, o próprio React Native e bibliotecas como o OkHttp. O `console.log` do JavaScript também aparece lá, com a tag `ReactNativeJS`; o desktop oculta essas linhas por padrão.
+
+- Linhas escritas antes do `connect()`, ou com o desktop fora do ar, são recuperadas do buffer de logs do Android, enquanto ele ainda as guardar. Um reload não as envia de novo.
+- Uma pilha (`Log.e(tag, mensagem, throwable)`) chega como uma entrada só, com a hora em que foi escrita.
+- Depois de um crash nativo, o launch seguinte envia a pilha do crash, lida do buffer de crash do Android, uma vez só e marcada como execução anterior.
+- O lado nativo guarda até 20.000 linhas enquanto a thread JS está ocupada ou o app está em segundo plano, e informa quantas precisou descartar. Os logs nunca entram na fila dos eventos de rede.
+- Não são capturados: outros processos (por exemplo o `ActivityManager`) e o iOS.
+
+Capturar tem custo: um processo `logcat` roda enquanto o desktop está conectado. Para desligar, passe `nativeLogs: false`.
