@@ -1,7 +1,8 @@
-<!-- Visão geral: Performance e Network ao mesmo tempo, com o detalhe da requisição ao lado. -->
+<!-- Visão geral: Performance, Network e Native Logs ao mesmo tempo, com o detalhe da requisição ao lado. -->
 <script lang="ts">
   import { onMount } from 'svelte'
   import Note from '../shared/Note.svelte'
+  import LogsCard from '../logs/LogsCard.svelte'
   import { session } from '../shared/session.svelte'
   import VirtualList from '../shared/VirtualList.svelte'
   import DetailPanel from '../network/DetailPanel.svelte'
@@ -144,8 +145,7 @@
       {/if}
     </section>
 
-    <!-- TODO(design): cartão "Native Logs" (hora, nível, tag, mensagem; erro abre a pilha), abaixo do Network.
-         Plano em docs/plan/native-logs.md. -->
+    <LogsCard onOpen={() => onOpen('logs')} />
   </div>
 
   <div class="detail">
@@ -163,7 +163,7 @@
   .cards { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-right: 1px solid var(--line); }
   .card { --surface: var(--panel); display: flex; flex-direction: column; min-height: 0; padding: 8px 12px; }
   .card + .card { border-top: 1px solid var(--line); }
-  .net { flex: 1; }
+  .net { flex: 1.4; }
   h2 { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 4px; font-size: 12px; font-weight: 600; }
   h2 small { margin-left: 6px; font-weight: 400; }
   .link { padding: 0; font-size: 12px; color: var(--accent); background: none; border: 0; }

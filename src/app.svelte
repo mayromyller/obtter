@@ -4,15 +4,16 @@
   import Icon, { type IconName } from './lib/shared/Icon.svelte'
   import { readPref, writePref } from './lib/shared/prefs'
   import { session } from './lib/shared/session.svelte'
+  import LogsView from './lib/logs/LogsView.svelte'
   import NetworkView from './lib/network/NetworkView.svelte'
   import OverviewView from './lib/overview/OverviewView.svelte'
   import PerformanceView from './lib/performance/PerformanceView.svelte'
 
-  // TODO(design): Native Logs entra aqui, com o ícone 'logs' (plano em docs/plan/native-logs.md).
   const tabs: { id: string; label: string; icon: IconName }[] = [
     { id: 'overview', label: 'Overview', icon: 'grid' },
     { id: 'network', label: 'Network', icon: 'net' },
     { id: 'performance', label: 'Performance', icon: 'perf' },
+    { id: 'logs', label: 'Native Logs', icon: 'logs' },
   ]
   let activeId = $state(tabs[0].id)
 
@@ -75,6 +76,8 @@
       <OverviewView onOpen={(id) => (activeId = id)} />
     {:else if activeId === 'network'}
       <NetworkView />
+    {:else if activeId === 'logs'}
+      <LogsView />
     {:else}
       <PerformanceView />
     {/if}

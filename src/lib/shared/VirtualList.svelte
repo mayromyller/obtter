@@ -2,13 +2,17 @@
 <script lang="ts" generics="T extends { seq: number }">
   import { tick, type Snippet } from 'svelte'
 
-  let { items, rowHeight = 26, row }: { items: T[]; rowHeight?: number; row: Snippet<[T]> } = $props()
+  let {
+    items,
+    rowHeight = 26,
+    row,
+    following = $bindable(true),
+  }: { items: T[]; rowHeight?: number; row: Snippet<[T]>; following?: boolean } = $props()
 
   const OVERSCAN = 8
   let viewport: HTMLDivElement
   let scrollTop = $state(0)
   let height = $state(0)
-  let following = true
 
   const first = $derived(Math.max(0, Math.floor(scrollTop / rowHeight) - OVERSCAN))
   const visible = $derived(items.slice(first, first + Math.ceil(height / rowHeight) + OVERSCAN * 2))
@@ -39,6 +43,12 @@
     height
     if (following) tick().then(() => (viewport.scrollTop = viewport.scrollHeight))
   })
+
+  /** Volta a seguir o fim. */
+  export function scrollToEnd() {
+    following = true
+    viewport.scrollTop = viewport.scrollHeight
+  }
 
   export function scrollToIndex(index: number) {
     const top = index * rowHeight
