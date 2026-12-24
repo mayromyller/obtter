@@ -6,5 +6,5 @@ export default defineConfig({
   clearScreen: false,
   // O SDK tem os próprios testes; `example/` é um projeto à parte.
   test: { include: ['src/**/*.test.ts'] },
-  server: { port: 1420, strictPort: true, watch: { ignored: ['**/src-tauri/**', '**/example/**'] } },
+  server: { port: 1420, strictPort: true, watch: { ignored: ['**/src-tauri/**', '**/crates/**', '**/target/**', '**/example/**'] } },
 })

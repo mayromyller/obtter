@@ -1,22 +1,11 @@
-mod core;
-mod delta;
-mod devices;
-mod logs;
-mod network;
-mod performance;
-mod protocol;
-mod server;
-mod text;
-
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use obtter_core::core::{Core, UiBatch};
+use obtter_core::network::store::Entry;
+use obtter_core::server::{Server, DEFAULT_PORT};
 use tauri::ipc::Channel;
 use tauri::{Manager, State};
-
-use crate::core::{Core, UiBatch};
-use crate::network::store::Entry;
-use crate::server::{Server, DEFAULT_PORT};
 
 const FLUSH_EVERY: Duration = Duration::from_millis(100);
 

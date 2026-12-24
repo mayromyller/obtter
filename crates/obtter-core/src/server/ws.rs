@@ -179,12 +179,12 @@ mod tests {
             r#"{"type":"network.request","id":"0","method":"GET","url":"u","time":1}"#,
             r#"{"type":"native.logs","entries":[{"message":"antes do hello"}]}"#,
             "isto não é json",
-            include_str!("../../../protocol/fixtures/performance-sample.json"),
-            include_str!("../../../protocol/fixtures/hello.json"),
+            include_str!("../../../../protocol/fixtures/performance-sample.json"),
+            include_str!("../../../../protocol/fixtures/hello.json"),
             r#"{"type":"network.request","id":"1","method":"GET","url":"u","time":1}"#,
-            include_str!("../../../protocol/fixtures/performance-sample.json"),
-            include_str!("../../../protocol/fixtures/native-logs-status.json"),
-            include_str!("../../../protocol/fixtures/native-logs.json"),
+            include_str!("../../../../protocol/fixtures/performance-sample.json"),
+            include_str!("../../../../protocol/fixtures/native-logs-status.json"),
+            include_str!("../../../../protocol/fixtures/native-logs.json"),
         ] {
             client.send(Message::text(message)).await.unwrap();
         }

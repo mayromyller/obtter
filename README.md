@@ -63,9 +63,10 @@ flowchart LR
 ```
 
 - **SDK** ([`packages/sdk-react-native`](packages/sdk-react-native/README.md)): wraps `XMLHttpRequest` and samples performance. On Android, a small Kotlin module reads UI frames, memory, CPU and the app's own logcat. It queues network events while offline and reconnects on its own.
-- **Backend** (`src-tauri/`): runs the WebSocket server, keeps a bounded in-memory store per device and sends the UI only what changed.
+- **Core** (`crates/obtter-core/`): runs the WebSocket server and keeps a bounded in-memory store per device. It doesn't depend on Tauri.
+- **Desktop backend** (`src-tauri/`): hosts the core in the Tauri app and sends the UI only what changed.
 - **UI** (`src/`): Svelte 5 interface rendered by Tauri's webview.
-- **Protocol** ([`protocol/fixtures`](protocol/fixtures)): one JSON example per event. Both the SDK and the backend test against them.
+- **Protocol** ([`protocol/fixtures`](protocol/fixtures)): one JSON example per event. Both the SDK and the core test against them.
 
 ### Platform support
 
@@ -93,7 +94,7 @@ pnpm install
 pnpm tauri dev
 ```
 
-To build an installable package (`.deb`, `.rpm`, AppImage and so on), run `pnpm tauri build`. The output goes to `src-tauri/target/release/bundle/`.
+To build an installable package (`.deb`, `.rpm`, AppImage and so on), run `pnpm tauri build`. The output goes to `target/release/bundle/`.
 
 ## Connect your app
 
@@ -181,7 +182,7 @@ The same panel picks which device to show: all of them or a single one.
 pnpm test && pnpm check                       # desktop UI
 pnpm --dir packages/sdk-react-native test     # SDK
 pnpm --dir packages/sdk-react-native check
-cd src-tauri && cargo test                    # backend
+cargo test --workspace                        # core and desktop backend
 ```
 
 You don't need a phone to try changes. With obtter open, these scripts act like connected devices:
@@ -197,6 +198,7 @@ There is also a minimal React Native app in [`example/`](example/README.md) for 
 | Path | What's there |
 |---|---|
 | `src/` | Desktop UI (Svelte) |
+| `crates/obtter-core/` | Core: WebSocket server and in-memory stores (Rust) |
 | `src-tauri/` | Desktop backend (Rust, Tauri 2) |
 | `packages/sdk-react-native/` | React Native SDK |
 | `protocol/fixtures/` | Protocol examples |
