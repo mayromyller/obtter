@@ -315,3 +315,212 @@ fn last_episode(errors: &[ErrorFact]) -> Option<f64> {
         .find(|e| e.last_time >= newest - EPISODE_MS)
         .map(|e| e.last_time)
 }
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{json, Value};
+
+    use super::*;
+    use crate::core::Core;
+
+    const CONN: u64 = 1;
+
+    fn host_now() -> f64 {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs_f64()
+            * 1000.0
+    }
+
+    fn send(core: &mut Core, message: Value) {
+        assert_eq!(core.handle_message(CONN, &message.to_string()), None);
+    }
+
+    fn hello(core: &mut Core, session: &str) {
+        send(
+            core,
+            json!({ "type": "hello", "protocol": 1, "app": { "name": "Loja" },
+                "device": { "id": session, "name": "Pixel", "platform": "android" } }),
+        );
+    }
+
+    fn request(core: &mut Core, id: &str, time: f64) {
+        send(
+            core,
+            json!({ "type": "network.request", "id": id, "method": "GET",
+                "url": format!("https://api.test/{id}"), "time": time }),
+        );
+    }
+
+    fn response(core: &mut Core, id: &str, time: f64, status: u16) {
+        send(
+            core,
+            json!({ "type": "network.response", "id": id, "method": "GET", "duration": 1,
+                "url": format!("https://api.test/{id}"), "time": time, "status": status }),
+        );
+    }
+
+    fn log(core: &mut Core, time: f64, level: &str, tag: &str, message: &str) {
+        send(
+            core,
+            json!({ "type": "native.logs", "entries": [
+                { "time": time, "level": level, "tag": tag, "message": message }] }),
+        );
+    }
+
+    fn js_error(core: &mut Core, time: f64, message: &str) {
+        log(core, time, "error", facts::JS_TAG, message);
+    }
+
+    fn titles(report: &Report) -> Vec<&str> {
+        report.errors.iter().map(|e| e.title.as_str()).collect()
+    }
+
+    #[test]
+    fn reading_does_not_change_what_the_interface_receives() {
+        let now = host_now();
+        let run = |read: bool| {
+            let mut core = Core::default();
+            hello(&mut core, "s1");
+            request(&mut core, "1", now);
+            let first = serde_json::to_value(core.flush()).unwrap();
+            request(&mut core, "2", now + 1.0);
+            response(&mut core, "1", now + 2.0, 500);
+            js_error(&mut core, now + 3.0, "[Error: x]");
+            if read {
+                let id = core.start_capture(None, None).unwrap();
+                core.report_last_error(None).unwrap();
+                core.report_last_minutes(None, 5).unwrap();
+                core.capture_report(&id).unwrap();
+            }
+            (first, serde_json::to_value(core.flush()).unwrap())
+        };
+        let untouched = run(false);
+        assert_eq!(run(true), untouched);
+        assert_eq!(
+            untouched.1["network"]["upserted"].as_array().unwrap().len(),
+            2
+        );
+        assert_eq!(untouched.1["logs"]["upserted"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_planned_capture_holds_what_happened_between_start_and_end() {
+        let mut core = Core::default();
+        let now = host_now();
+        hello(&mut core, "s1");
+        request(&mut core, "antes", now - 500.0);
+        response(&mut core, "antes", now - 400.0, 500);
+        request(&mut core, "atravessa", now - 300.0);
+        js_error(&mut core, now - 200.0, "[Error: antes]");
+
+        let id = core.start_capture(None, Some("pagar".into())).unwrap();
+        response(&mut core, "atravessa", now + 100.0, 500);
+        js_error(&mut core, now + 200.0, "[Error: durante]");
+        // Chegam só agora, mas são de bem antes: fila sem conexão e queda anterior do app.
+        response(&mut core, "atrasada", now - 60_000.0, 500);
+        send(
+            &mut core,
+            json!({ "type": "native.logs", "entries": [{ "time": now - 60_000.0, "level": "error",
+                "tag": "AndroidRuntime", "message": "FATAL EXCEPTION: main\nqueda antiga",
+                "previousRun": true }] }),
+        );
+
+        let report = core.capture_report(&id).unwrap().clone();
+        assert_eq!(titles(&report), ["Error: durante", "GET /atravessa → 500"]);
+        assert_eq!(
+            report.origin,
+            Origin::Planned {
+                label: Some("pagar".into())
+            }
+        );
+
+        // Congelado: nem eventos novos nem limpar a memória o alteram.
+        js_error(&mut core, now + 300.0, "[Error: depois]");
+        core.clear_network(None);
+        core.clear_logs(None);
+        assert_eq!(core.capture_report(&id).unwrap(), &report);
+    }
+
+    #[test]
+    fn one_planned_capture_per_device_at_a_time() {
+        let mut core = Core::default();
+        assert!(core.start_capture(None, None).is_err());
+        hello(&mut core, "s1");
+        let id = core.start_capture(None, None).unwrap();
+        assert!(core.start_capture(None, None).unwrap_err().contains(&id));
+        core.capture_report(&id).unwrap();
+        assert!(core.start_capture(None, None).is_ok());
+        assert!(core.capture_report("c99").is_err());
+    }
+
+    #[test]
+    fn the_last_error_ignores_system_noise_and_old_errors() {
+        let mut core = Core::default();
+        let now = host_now();
+        hello(&mut core, "s1");
+        assert!(core.report_last_error(None).is_err());
+        js_error(&mut core, now - 600_000.0, "[Error: antigo]");
+        request(&mut core, "longe", now - 200_000.0);
+        response(&mut core, "longe", now - 199_000.0, 200);
+        request(&mut core, "perto", now - 101_000.0);
+        response(&mut core, "perto", now - 100_100.0, 422);
+        js_error(&mut core, now - 100_000.0, "[TypeError: x]");
+        log(
+            &mut core,
+            now - 10_000.0,
+            "error",
+            "IPCThreadState",
+            "ruído",
+        );
+
+        let report = core.report_last_error(None).unwrap();
+        assert_eq!(titles(report), ["TypeError: x", "GET /perto → 422"]);
+        assert_eq!(report.from, now - 160_000.0);
+    }
+
+    #[test]
+    fn the_last_minutes_follow_the_device_clock() {
+        let mut core = Core::default();
+        // O aparelho está uma hora atrasado.
+        let device_now = host_now() - 3_600_000.0;
+        hello(&mut core, "s1");
+        send(
+            &mut core,
+            json!({ "type": "performance.sample", "time": device_now, "jsFps": 60 }),
+        );
+        js_error(&mut core, device_now - 30_000.0, "[Error: recente]");
+        js_error(&mut core, device_now - 300_000.0, "[Error: antigo]");
+        assert_eq!(
+            titles(core.report_last_minutes(None, 1).unwrap()),
+            ["Error: recente"]
+        );
+        assert_eq!(core.report_last_minutes(None, 10).unwrap().errors.len(), 2);
+        assert!(core.report_last_minutes(None, 0).is_err());
+    }
+
+    #[test]
+    fn reports_what_was_lost_and_keeps_only_recent_reports() {
+        let mut core = Core::default();
+        let now = host_now();
+        hello(&mut core, "s1");
+        send(&mut core, json!({ "type": "dropped", "count": 3 }));
+        let id = core.start_capture(None, None).unwrap();
+        assert!(!core.capture_report(&id).unwrap().loss.any());
+
+        let lossy = core.start_capture(None, None).unwrap();
+        send(&mut core, json!({ "type": "dropped", "count": 2 }));
+        request(&mut core, "1", now);
+        core.clear_network(None);
+        let loss = core.capture_report(&lossy).unwrap().loss.clone();
+        assert_eq!((loss.events, loss.evicted_requests), (2, true));
+        assert!(!loss.evicted_logs);
+
+        for _ in 0..MAX_REPORTS {
+            core.report_last_minutes(None, 1).unwrap();
+        }
+        assert_eq!(core.captures().reports().count(), MAX_REPORTS);
+        assert!(core.capture_report(&lossy).is_err());
+    }
+}
