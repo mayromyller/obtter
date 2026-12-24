@@ -40,16 +40,21 @@ pub enum Level {
     Fatal,
 }
 
-impl Level {
-    /// Aceita os nomes do protocolo e as letras do logcat. Desconhecido vira `info`.
-    fn parse(text: &str) -> Self {
+impl std::str::FromStr for Level {
+    type Err = String;
+
+    /// Aceita os nomes do protocolo e as letras do logcat.
+    fn from_str(text: &str) -> Result<Self, String> {
         match text.trim().to_ascii_lowercase().as_str() {
-            "verbose" | "v" => Self::Verbose,
-            "debug" | "d" => Self::Debug,
-            "warn" | "warning" | "w" => Self::Warn,
-            "error" | "e" => Self::Error,
-            "fatal" | "assert" | "f" | "a" => Self::Fatal,
-            _ => Self::Info,
+            "verbose" | "v" => Ok(Self::Verbose),
+            "debug" | "d" => Ok(Self::Debug),
+            "info" | "i" => Ok(Self::Info),
+            "warn" | "warning" | "w" => Ok(Self::Warn),
+            "error" | "e" => Ok(Self::Error),
+            "fatal" | "assert" | "f" | "a" => Ok(Self::Fatal),
+            _ => Err(format!(
+                "Nível inválido: \"{text}\". Use verbose, debug, info, warn, error ou fatal."
+            )),
         }
     }
 }
@@ -236,7 +241,8 @@ fn normalize(seq: u64, device_id: &str, line: LogLine, now: f64, arrival: u64) -
         seq,
         device_id: device_id.to_string(),
         time,
-        level: Level::parse(&line.level),
+        // Um nível desconhecido não descarta a entrada.
+        level: line.level.parse().unwrap_or(Level::Info),
         tag,
         message,
         pid: line.pid,
