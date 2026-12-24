@@ -29,6 +29,16 @@ pub struct Device {
     session: String,
 }
 
+/// O que um `hello` representou para o dispositivo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Arrival {
+    New,
+    /// A mesma execução do JS voltou a conectar.
+    Reconnected,
+    /// Outra execução do JS: reload ou app reaberto.
+    Restarted,
+}
+
 #[derive(Default)]
 pub struct Registry {
     devices: Vec<Device>,
@@ -41,13 +51,17 @@ impl Registry {
         self.devices.clone()
     }
 
+    pub fn all(&self) -> &[Device] {
+        &self.devices
+    }
+
     pub fn device_of(&self, conn: ConnId) -> Option<&str> {
         self.connections.get(&conn).map(String::as_str)
     }
 
     /// O SDK gera um id a cada carregamento. Um reload é reconhecido por um
     /// dispositivo desconectado com a mesma plataforma, nome e app.
-    pub fn hello(&mut self, conn: ConnId, hello: Hello) {
+    pub fn hello(&mut self, conn: ConnId, hello: Hello) -> Arrival {
         let session = hello
             .device
             .id
@@ -66,6 +80,11 @@ impl Registry {
                         && d.app_name == hello.app.name
                 })
             });
+        let arrival = match known {
+            None => Arrival::New,
+            Some(index) if self.devices[index].session == session => Arrival::Reconnected,
+            Some(_) => Arrival::Restarted,
+        };
         let index = known.unwrap_or_else(|| {
             let id = self.unused_id(&session);
             self.devices.push(Device {
@@ -98,6 +117,7 @@ impl Registry {
         // O SDK informa de novo logo depois do `hello`; até lá, não se sabe.
         device.native_logs = None;
         self.connections.insert(conn, device.id.clone());
+        arrival
     }
 
     /// O id fica com a sessão que criou o dispositivo; depois de um reload ele
@@ -124,7 +144,9 @@ impl Registry {
     }
 
     pub fn logs_dropped(&mut self, conn: ConnId, count: u64) -> bool {
-        self.device_mut(conn).map(|d| d.logs_dropped += count).is_some()
+        self.device_mut(conn)
+            .map(|d| d.logs_dropped += count)
+            .is_some()
     }
 
     pub fn set_logs_status(&mut self, conn: ConnId, status: NativeLogsStatus) -> bool {
@@ -179,11 +201,14 @@ mod tests {
     #[test]
     fn reconnecting_the_same_session_keeps_the_device() {
         let mut registry = Registry::default();
-        registry.hello(1, hello("s1", "Pixel"));
+        assert_eq!(registry.hello(1, hello("s1", "Pixel")), Arrival::New);
         registry.close(1);
-        registry.hello(2, hello("s2", "Pixel"));
+        assert_eq!(registry.hello(2, hello("s2", "Pixel")), Arrival::Restarted);
         registry.close(2);
-        registry.hello(3, hello("s2", "Pixel"));
+        assert_eq!(
+            registry.hello(3, hello("s2", "Pixel")),
+            Arrival::Reconnected
+        );
         assert_eq!(registry.list().len(), 1);
     }
 

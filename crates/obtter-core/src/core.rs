@@ -4,8 +4,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
 
+use crate::capture::model::{LinkKind, Report};
+use crate::capture::{Captures, Sources};
 use crate::delta::Delta;
-use crate::devices::{ConnId, Device, Registry};
+use crate::devices::{Arrival, ConnId, Device, Registry};
 use crate::logs::store as logs;
 use crate::network::store::{Stage, Store, Summary};
 use crate::performance::store as performance;
@@ -59,6 +61,9 @@ pub struct Core {
     server: ServerStatus,
     server_dirty: bool,
     next_conn: ConnId,
+    /// Número do último evento recebido, de qualquer fonte e aparelho.
+    arrivals: u64,
+    captures: Captures,
 }
 
 impl Core {
@@ -72,6 +77,8 @@ impl Core {
         let Ok(event) = serde_json::from_str::<Event>(text) else {
             return None;
         };
+        self.arrivals += 1;
+        let arrival = self.arrivals;
         match event {
             Event::Hello(hello) if hello.protocol != protocol::VERSION => {
                 let reason = format!(
@@ -86,7 +93,14 @@ impl Core {
                 });
             }
             Event::Hello(hello) => {
-                self.devices.hello(conn, hello);
+                let kind = match self.devices.hello(conn, hello) {
+                    Arrival::New => LinkKind::Connected,
+                    Arrival::Reconnected => LinkKind::Reconnected,
+                    Arrival::Restarted => LinkKind::Restarted,
+                };
+                if let Some(device_id) = self.devices.device_of(conn) {
+                    self.captures.link(device_id, kind, now_ms(), arrival);
+                }
                 self.devices_dirty = true;
                 self.set_warning(None);
             }
@@ -95,12 +109,12 @@ impl Core {
             Event::NetworkError(event) => self.network_event(conn, Stage::Error, event),
             Event::PerformanceSample(sample) => {
                 if let Some(device_id) = self.devices.device_of(conn) {
-                    self.performance.push(device_id, sample, now_ms());
+                    self.performance.push(device_id, sample, now_ms(), arrival);
                 }
             }
             Event::NativeLogs(batch) => {
                 if let Some(device_id) = self.devices.device_of(conn) {
-                    self.logs.push(device_id, batch.entries, now_ms());
+                    self.logs.push(device_id, batch.entries, now_ms(), arrival);
                 }
                 if batch.dropped > 0 {
                     self.devices_dirty |= self.devices.logs_dropped(conn, batch.dropped);
@@ -119,7 +133,7 @@ impl Core {
         let Some(device_id) = self.devices.device_of(conn) else {
             return;
         };
-        let changes = self.network.apply(device_id, stage, event);
+        let changes = self.network.apply(device_id, stage, event, self.arrivals);
         changes
             .removed
             .into_iter()
@@ -142,6 +156,9 @@ impl Core {
             for seq in self.network.interrupt(&device_id) {
                 self.network_delta.upsert(seq);
             }
+            self.arrivals += 1;
+            self.captures
+                .link(&device_id, LinkKind::Disconnected, now_ms(), self.arrivals);
             self.devices_dirty = true;
         }
     }
@@ -158,6 +175,81 @@ impl Core {
 
     pub fn clear_logs(&mut self, device_id: Option<&str>) {
         self.logs.clear(device_id);
+    }
+
+    /// Todos os aparelhos vistos, conectados ou não.
+    pub fn devices(&self) -> &[Device] {
+        self.devices.all()
+    }
+
+    pub fn captures(&self) -> &Captures {
+        &self.captures
+    }
+
+    /// Relatório congelado, para completar com dados de fora, como o stack trace do Metro.
+    pub fn report_mut(&mut self, id: &str) -> Option<&mut Report> {
+        self.captures.report_mut(id)
+    }
+
+    pub fn start_capture(
+        &mut self,
+        device_id: Option<&str>,
+        label: Option<String>,
+    ) -> Result<String, String> {
+        let arrival = self.arrivals;
+        let (captures, sources) = self.capture_sources(device_id)?;
+        if !sources.device.connected {
+            return Err(
+                "O aparelho está desconectado. Abra o app antes de iniciar a captura.".into(),
+            );
+        }
+        captures.start(sources, label, arrival)
+    }
+
+    /// Encerra a captura na primeira vez; depois, devolve o mesmo relatório.
+    pub fn capture_report(&mut self, id: &str) -> Result<&Report, String> {
+        if self.captures.report(id).is_none() {
+            let device_id = self
+                .captures
+                .device_of(id)
+                .ok_or_else(|| format!("Não existe uma captura com o id {id}."))?
+                .to_string();
+            let (captures, sources) = self.capture_sources(Some(&device_id))?;
+            captures.finish(id, sources)?;
+        }
+        self.captures
+            .report(id)
+            .ok_or_else(|| format!("Não existe uma captura com o id {id}."))
+    }
+
+    pub fn report_last_error(&mut self, device_id: Option<&str>) -> Result<&Report, String> {
+        let (captures, sources) = self.capture_sources(device_id)?;
+        captures.around_last_error(sources)
+    }
+
+    pub fn report_last_minutes(
+        &mut self,
+        device_id: Option<&str>,
+        minutes: u32,
+    ) -> Result<&Report, String> {
+        let (captures, sources) = self.capture_sources(device_id)?;
+        captures.last_minutes(sources, minutes)
+    }
+
+    /// Separa o que a captura altera do que ela só lê.
+    fn capture_sources(
+        &mut self,
+        device_id: Option<&str>,
+    ) -> Result<(&mut Captures, Sources<'_>), String> {
+        let device = choose_device(self.devices.all(), device_id)?;
+        let sources = Sources {
+            device,
+            network: &self.network,
+            logs: &self.logs,
+            performance: &self.performance,
+            now: now_ms(),
+        };
+        Ok((&mut self.captures, sources))
     }
 
     pub fn server_status(&self) -> &ServerStatus {
@@ -223,6 +315,29 @@ impl Core {
                 ListBatch { upserted, removed }
             }),
         })
+    }
+}
+
+/// Sem um id, vale o único aparelho conectado ou, sem nenhum, o único conhecido.
+pub fn choose_device<'a>(devices: &'a [Device], id: Option<&str>) -> Result<&'a Device, String> {
+    if let Some(id) = id {
+        return devices
+            .iter()
+            .find(|d| d.id == id)
+            .ok_or_else(|| format!("Não existe um aparelho com o id {id}."));
+    }
+    let connected: Vec<&Device> = devices.iter().filter(|d| d.connected).collect();
+    match (connected.as_slice(), devices) {
+        ([only], _) => Ok(only),
+        ([], [only]) => Ok(only),
+        ([], []) => Err("Nenhum aparelho se conectou ainda.".into()),
+        _ => {
+            let ids: Vec<&str> = devices.iter().map(|d| d.id.as_str()).collect();
+            Err(format!(
+                "Há mais de um aparelho. Informe um id: {}.",
+                ids.join(", ")
+            ))
+        }
     }
 }
 
