@@ -202,7 +202,7 @@ mod tests {
     macro_rules! fixture {
         ($name:literal) => {
             serde_json::from_str::<Event>(include_str!(concat!(
-                "../../protocol/fixtures/",
+                "../../../protocol/fixtures/",
                 $name,
                 ".json"
             )))

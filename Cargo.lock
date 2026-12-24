@@ -2457,13 +2457,21 @@ dependencies = [
 name = "obtter"
 version = "0.1.0"
 dependencies = [
+ "obtter-core",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-clipboard-manager",
+ "tokio",
+]
+
+[[package]]
+name = "obtter-core"
+version = "0.1.0"
+dependencies = [
  "futures-util",
  "local-ip-address",
  "serde",
  "serde_json",
- "tauri",
- "tauri-build",
- "tauri-plugin-clipboard-manager",
  "tokio",
  "tokio-tungstenite",
 ]
