@@ -145,8 +145,8 @@ pub fn log_kind(entry: &logs::Entry) -> Option<ErrorKind> {
     }
 }
 
-/// Separa a frase que identifica o erro do resto da mensagem.
-fn headline(message: &str) -> (String, Option<String>) {
+/// Separa a frase que identifica a mensagem do resto dela.
+pub fn headline(message: &str) -> (String, Option<String>) {
     // O Android abre a mensagem de queda com a thread e o processo.
     let preamble = |line: &str| {
         line.trim().is_empty() || line.starts_with("FATAL") || line.starts_with("Process: ")

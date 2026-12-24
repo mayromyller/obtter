@@ -325,12 +325,12 @@ mod tests {
 
     const CONN: u64 = 1;
 
+    /// Em ms inteiros, para as contas dos testes serem exatas.
     fn host_now() -> f64 {
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
-            .as_secs_f64()
-            * 1000.0
+            .as_millis() as f64
     }
 
     fn send(core: &mut Core, message: Value) {
