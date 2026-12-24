@@ -26,6 +26,9 @@ pub struct Sample {
     pub refresh_rate: Option<f64>,
     pub memory: Option<f64>,
     pub cpu: Option<f64>,
+    /// Ordem global de chegada.
+    #[serde(skip)]
+    pub arrival: u64,
 }
 
 #[derive(Debug, Serialize)]
@@ -55,7 +58,7 @@ fn valid(value: Option<f64>) -> Option<f64> {
 }
 
 impl Store {
-    pub fn push(&mut self, device_id: &str, event: PerformanceSample, at: f64) {
+    pub fn push(&mut self, device_id: &str, event: PerformanceSample, at: f64, arrival: u64) {
         let series = self.series.entry(device_id.to_string()).or_default();
         let interval = valid(event.interval);
         let gap = series.back().is_some_and(|last| at - last.at > GAP_MS)
@@ -74,6 +77,7 @@ impl Store {
             refresh_rate: valid(event.refresh_rate).filter(|hz| *hz > 0.0),
             memory: valid(event.memory),
             cpu: valid(event.cpu),
+            arrival,
         };
         series.push_back(sample.clone());
         if series.len() > CAPACITY {
@@ -84,6 +88,11 @@ impl Store {
         if pending.len() > CAPACITY {
             pending.remove(0);
         }
+    }
+
+    /// Em ordem de chegada. Só lê: não altera o que a interface recebe.
+    pub fn iter(&self, device_id: &str) -> impl DoubleEndedIterator<Item = &Sample> {
+        self.series.get(device_id).into_iter().flatten()
     }
 
     #[cfg(test)]
@@ -161,7 +170,7 @@ mod tests {
     fn keeps_the_most_recent_samples() {
         let mut store = Store::default();
         for i in 0..CAPACITY + 20 {
-            store.push("a", sample(i as f64), i as f64 * 1000.0);
+            store.push("a", sample(i as f64), i as f64 * 1000.0, 1);
         }
         let samples = store.samples("a");
         assert_eq!(samples.len(), CAPACITY);
@@ -172,9 +181,9 @@ mod tests {
     #[test]
     fn devices_have_separate_series() {
         let mut store = Store::default();
-        store.push("a", sample(60.0), 0.0);
-        store.push("b", sample(30.0), 0.0);
-        store.push("a", sample(59.0), 1000.0);
+        store.push("a", sample(60.0), 0.0, 1);
+        store.push("b", sample(30.0), 0.0, 1);
+        store.push("a", sample(59.0), 1000.0, 1);
         assert_eq!(store.samples("a").len(), 2);
         assert_eq!(store.samples("b")[0].ui_fps, Some(30.0));
 
@@ -191,14 +200,14 @@ mod tests {
     #[test]
     fn marks_a_gap_by_arrival_or_by_a_long_window() {
         let mut store = Store::default();
-        store.push("a", sample(60.0), 0.0);
-        store.push("a", sample(60.0), 1000.0);
-        store.push("a", sample(60.0), 4000.0);
+        store.push("a", sample(60.0), 0.0, 1);
+        store.push("a", sample(60.0), 1000.0, 1);
+        store.push("a", sample(60.0), 4000.0, 1);
         let frozen = PerformanceSample {
             interval: Some(5200.0),
             ..sample(60.0)
         };
-        store.push("a", frozen, 5000.0);
+        store.push("a", frozen, 5000.0, 1);
         let gaps: Vec<bool> = store.samples("a").iter().map(|s| s.gap).collect();
         assert_eq!(gaps, [false, false, true, true]);
     }
@@ -215,7 +224,7 @@ mod tests {
             memory: Some(f64::NAN),
             cpu: Some(180.0),
         };
-        store.push("a", event, 0.0);
+        store.push("a", event, 0.0, 1);
         let s = &store.samples("a")[0];
         assert_eq!(s.time, 0.0);
         assert_eq!(
@@ -229,8 +238,8 @@ mod tests {
     #[test]
     fn snapshot_resets_pending_changes() {
         let mut store = Store::default();
-        store.push("b", sample(60.0), 0.0);
-        store.push("a", sample(60.0), 0.0);
+        store.push("b", sample(60.0), 0.0, 1);
+        store.push("a", sample(60.0), 0.0, 1);
         store.clear(Some("c"));
         let snapshot = store.snapshot();
         assert_eq!(

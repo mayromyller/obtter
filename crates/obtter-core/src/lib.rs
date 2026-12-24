@@ -1,11 +1,13 @@
 //! Núcleo do obtter: recebe os eventos do SDK e guarda o estado, sem depender do Tauri.
 
+pub mod capture;
 pub mod core;
 mod delta;
-mod devices;
-mod logs;
+pub mod devices;
+pub mod logs;
 pub mod network;
-mod performance;
-mod protocol;
+pub mod performance;
+pub mod protocol;
+pub mod query;
 pub mod server;
 mod text;

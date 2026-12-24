@@ -57,6 +57,11 @@ pub struct Entry {
     pub duration: Option<f64>,
     pub started_at: f64,
     pub ended_at: Option<f64>,
+    /// Ordem global de chegada do início e do fim. Início ausente: só a resposta chegou.
+    #[serde(skip)]
+    pub started_arrival: Option<u64>,
+    #[serde(skip)]
+    pub ended_arrival: Option<u64>,
     pub request_headers: Headers,
     pub request_body: Option<Body>,
     pub response_headers: Headers,
@@ -121,6 +126,8 @@ pub struct Store {
     keys: HashMap<Key, u64>,
     next_seq: u64,
     bytes: usize,
+    /// Chegada mais recente entre as entradas já descartadas de cada dispositivo.
+    lost_through: HashMap<String, u64>,
 }
 
 impl Store {
@@ -137,11 +144,41 @@ impl Store {
         self.entries.get(index)
     }
 
+    /// Em ordem de `seq`. Só lê: não altera o que a interface recebe.
+    pub fn iter(&self) -> impl DoubleEndedIterator<Item = &Entry> {
+        self.entries.iter()
+    }
+
+    /// Se alguma entrada do dispositivo que chegou depois de `arrival` já foi descartada.
+    pub fn lost_since(&self, device_id: &str, arrival: u64) -> bool {
+        self.lost_through
+            .get(device_id)
+            .is_some_and(|last| *last > arrival)
+    }
+
+    fn forget(&mut self, entry: &Entry) {
+        self.bytes -= entry.size();
+        self.keys
+            .remove(&(entry.device_id.clone(), entry.request_id.clone()));
+        let arrival = entry.ended_arrival.or(entry.started_arrival).unwrap_or(0);
+        let last = self
+            .lost_through
+            .entry(entry.device_id.clone())
+            .or_default();
+        *last = arrival.max(*last);
+    }
+
     pub fn summaries(&self) -> Vec<Summary> {
         self.entries.iter().map(Entry::summary).collect()
     }
 
-    pub fn apply(&mut self, device_id: &str, stage: Stage, event: NetworkEvent) -> Changes {
+    pub fn apply(
+        &mut self,
+        device_id: &str,
+        stage: Stage,
+        event: NetworkEvent,
+        arrival: u64,
+    ) -> Changes {
         let key = (device_id.to_string(), event.id.clone());
         let existing = self
             .keys
@@ -166,6 +203,8 @@ impl Store {
                     // Sem a requisição, o início é deduzido da duração.
                     started_at: event.time - event.duration.unwrap_or(0.0),
                     ended_at: None,
+                    started_arrival: None,
+                    ended_arrival: None,
                     request_headers: Vec::new(),
                     request_body: None,
                     response_headers: Vec::new(),
@@ -188,6 +227,7 @@ impl Store {
         match stage {
             Stage::Request => {
                 entry.started_at = event.time;
+                entry.started_arrival = Some(arrival);
                 entry.request_headers = event.headers;
                 entry.request_body = event.body.map(|b| limit_body(b, body_limit));
             }
@@ -197,6 +237,7 @@ impl Store {
                 entry.failure = None;
                 entry.duration = event.duration;
                 entry.ended_at = Some(event.time);
+                entry.ended_arrival = Some(arrival);
                 entry.response_headers = event.headers;
                 entry.response_body = event.body.map(|b| limit_body(b, body_limit));
             }
@@ -205,6 +246,7 @@ impl Store {
                 entry.failure = Some(event.reason.unwrap_or(FailureReason::Network));
                 entry.duration = event.duration;
                 entry.ended_at = Some(event.time);
+                entry.ended_arrival = Some(arrival);
             }
         }
 
@@ -231,18 +273,12 @@ impl Store {
 
     /// Apaga tudo, ou só as entradas de um dispositivo.
     pub fn clear(&mut self, device_id: Option<&str>) -> Vec<u64> {
-        let mut removed = Vec::new();
-        self.entries.retain(|e| {
-            let matches = device_id.is_none_or(|id| e.device_id == id);
-            if matches {
-                removed.push(e.seq);
-                self.keys
-                    .remove(&(e.device_id.clone(), e.request_id.clone()));
-                self.bytes -= e.size();
-            }
-            !matches
-        });
-        removed
+        let (gone, kept): (VecDeque<Entry>, _) = std::mem::take(&mut self.entries)
+            .into_iter()
+            .partition(|e| device_id.is_none_or(|id| e.device_id == id));
+        self.entries = kept;
+        gone.iter().for_each(|entry| self.forget(entry));
+        gone.iter().map(|entry| entry.seq).collect()
     }
 
     fn evict(&mut self) -> Vec<u64> {
@@ -253,9 +289,7 @@ impl Store {
             let Some(old) = self.entries.pop_front() else {
                 break;
             };
-            self.bytes -= old.size();
-            self.keys
-                .remove(&(old.device_id.clone(), old.request_id.clone()));
+            self.forget(&old);
             removed.push(old.seq);
         }
         removed
@@ -337,12 +371,12 @@ mod tests {
     }
 
     fn request(store: &mut Store, device: &str, id: &str, extra: Value) -> Changes {
-        store.apply(device, Stage::Request, event(id, extra))
+        store.apply(device, Stage::Request, event(id, extra), 1)
     }
 
     fn response(store: &mut Store, device: &str, id: &str, status: u16) -> Changes {
         let extra = json!({ "status": status, "duration": 40, "time": 1040 });
-        store.apply(device, Stage::Response, event(id, extra))
+        store.apply(device, Stage::Response, event(id, extra), 2)
     }
 
     fn only(store: &Store) -> &Entry {
@@ -371,7 +405,7 @@ mod tests {
         let mut store = Store::default();
         request(&mut store, "a", "1", json!({}));
         let extra = json!({ "reason": "timeout", "duration": 5000, "time": 6000 });
-        store.apply("a", Stage::Error, event("1", extra));
+        store.apply("a", Stage::Error, event("1", extra), 2);
         let entry = only(&store);
         assert_eq!(
             (entry.state, entry.failure, entry.status),
@@ -412,7 +446,7 @@ mod tests {
         let mut store = Store::default();
         request(&mut store, "a", "1", json!({}));
         let extra = json!({ "status": 200, "url": "https://api.test/destino" });
-        store.apply("a", Stage::Response, event("1", extra));
+        store.apply("a", Stage::Response, event("1", extra), 2);
         assert_eq!(only(&store).url, "https://api.test/x");
     }
 
@@ -514,5 +548,7 @@ mod tests {
         request(&mut store, "b", "2", json!({}));
         assert_eq!(store.clear(Some("a")), vec![1]);
         assert_eq!(only(&store).device_id, "b");
+        assert!(store.lost_since("a", 0) && !store.lost_since("a", 1));
+        assert!(!store.lost_since("b", 0));
     }
 }

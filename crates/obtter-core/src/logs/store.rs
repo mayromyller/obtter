@@ -29,7 +29,7 @@ impl Default for Limits {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Level {
     Verbose,
@@ -69,6 +69,9 @@ pub struct Entry {
     pub truncated: bool,
     /// Do buffer de crash: escrita pelo processo anterior do app.
     pub previous_run: bool,
+    /// Ordem global de chegada; a mesma para todo o lote.
+    #[serde(skip)]
+    pub arrival: u64,
 }
 
 impl Entry {
@@ -94,6 +97,8 @@ pub struct Store {
     appended: Vec<Entry>,
     /// Já enviadas e depois descartadas ou apagadas.
     removed: Vec<u64>,
+    /// Chegada mais recente entre as entradas já descartadas de cada dispositivo.
+    lost_through: HashMap<String, u64>,
 }
 
 impl Store {
@@ -113,19 +118,35 @@ impl Store {
             .unwrap_or_default()
     }
 
-    pub fn push(&mut self, device_id: &str, lines: Vec<LogLine>, now: f64) {
+    /// Em ordem de `seq`. Só lê: não altera o que a interface recebe.
+    pub fn iter(&self, device_id: &str) -> impl DoubleEndedIterator<Item = &Entry> {
+        self.devices
+            .get(device_id)
+            .into_iter()
+            .flat_map(|series| series.entries.iter())
+    }
+
+    /// Se alguma entrada do dispositivo que chegou depois de `arrival` já foi descartada.
+    pub fn lost_since(&self, device_id: &str, arrival: u64) -> bool {
+        self.lost_through
+            .get(device_id)
+            .is_some_and(|last| *last > arrival)
+    }
+
+    pub fn push(&mut self, device_id: &str, lines: Vec<LogLine>, now: f64, arrival: u64) {
         if lines.is_empty() {
             return;
         }
         let series = self.devices.entry(device_id.to_string()).or_default();
         for line in lines {
             self.next_seq += 1;
-            let entry = normalize(self.next_seq, device_id, line, now);
+            let entry = normalize(self.next_seq, device_id, line, now, arrival);
             series.bytes += entry.size();
             series.entries.push_back(entry.clone());
             self.appended.push(entry);
         }
         let mut evicted = Vec::new();
+        let mut lost = 0;
         while series.entries.len() > self.limits.entries
             || (series.bytes > self.limits.bytes && series.entries.len() > 1)
         {
@@ -133,8 +154,10 @@ impl Store {
                 break;
             };
             series.bytes -= old.size();
+            lost = old.arrival;
             evicted.push(old.seq);
         }
+        self.mark_lost(device_id, lost);
         self.forget(evicted);
     }
 
@@ -148,9 +171,16 @@ impl Store {
         for id in ids {
             if let Some(series) = self.devices.remove(&id) {
                 seqs.extend(series.entries.iter().map(|e| e.seq));
+                self.mark_lost(&id, series.entries.back().map_or(0, |e| e.arrival));
             }
         }
         self.forget(seqs);
+    }
+
+    fn mark_lost(&mut self, device_id: &str, arrival: u64) {
+        if arrival > 0 {
+            self.lost_through.insert(device_id.to_string(), arrival);
+        }
     }
 
     /// O que a interface ainda não viu sai da fila de envio; o resto vai em `removed`.
@@ -195,7 +225,7 @@ impl Store {
     }
 }
 
-fn normalize(seq: u64, device_id: &str, line: LogLine, now: f64) -> Entry {
+fn normalize(seq: u64, device_id: &str, line: LogLine, now: f64, arrival: u64) -> Entry {
     let time = line
         .time
         .filter(|t| t.is_finite() && *t > 0.0)
@@ -213,6 +243,7 @@ fn normalize(seq: u64, device_id: &str, line: LogLine, now: f64) -> Entry {
         tid: line.tid,
         truncated: line.truncated || cut,
         previous_run: line.previous_run,
+        arrival,
     }
 }
 
@@ -244,10 +275,17 @@ mod tests {
             entries: 3,
             ..Default::default()
         });
-        store.push("b", vec![line("b0")], 0.0);
-        store.push("a", (0..5).map(|i| line(&format!("a{i}"))).collect(), 0.0);
+        store.push("b", vec![line("b0")], 0.0, 1);
+        store.push(
+            "a",
+            (0..5).map(|i| line(&format!("a{i}"))).collect(),
+            0.0,
+            1,
+        );
         assert_eq!(messages(&store, "a"), ["a2", "a3", "a4"]);
         assert_eq!(messages(&store, "b"), ["b0"]);
+        assert!(store.lost_since("a", 0) && !store.lost_since("a", 1));
+        assert!(!store.lost_since("b", 0));
     }
 
     #[test]
@@ -257,7 +295,7 @@ mod tests {
             ..Default::default()
         });
         let big = "x".repeat(40);
-        store.push("a", vec![line(&big), line(&big), line(&big)], 0.0);
+        store.push("a", vec![line(&big), line(&big), line(&big)], 0.0, 1);
         let series = &store.devices["a"];
         assert_eq!(series.entries.len(), 2);
         assert_eq!(
@@ -296,10 +334,15 @@ mod tests {
                 },
             ],
             42.0,
+            1,
         );
         let entries = store.entries("a");
         assert_eq!(
-            (entries[0].level, entries[0].tag.as_str(), entries[0].message.as_str()),
+            (
+                entries[0].level,
+                entries[0].tag.as_str(),
+                entries[0].message.as_str()
+            ),
             (Level::Warn, "OkHttp", "falhou")
         );
         assert_eq!(entries[0].time, 1000.0);
@@ -319,13 +362,13 @@ mod tests {
             ..Default::default()
         });
         // A primeira sai antes de qualquer envio: nem chega à interface.
-        store.push("a", vec![line("1"), line("2"), line("3")], 0.0);
+        store.push("a", vec![line("1"), line("2"), line("3")], 0.0, 1);
         let (appended, removed) = store.take_changes();
         assert_eq!(appended.iter().map(|e| e.seq).collect::<Vec<_>>(), [2, 3]);
         assert!(removed.is_empty());
         assert!(!store.has_changes());
 
-        store.push("a", vec![line("4")], 0.0);
+        store.push("a", vec![line("4")], 0.0, 1);
         let (appended, removed) = store.take_changes();
         assert_eq!(appended[0].seq, 4);
         assert_eq!(removed, [2]);
@@ -334,10 +377,10 @@ mod tests {
     #[test]
     fn clear_can_target_one_device() {
         let mut store = Store::default();
-        store.push("a", vec![line("a1")], 0.0);
-        store.push("b", vec![line("b1")], 0.0);
+        store.push("a", vec![line("a1")], 0.0, 1);
+        store.push("b", vec![line("b1")], 0.0, 1);
         store.take_changes();
-        store.push("a", vec![line("a2")], 0.0);
+        store.push("a", vec![line("a2")], 0.0, 1);
         store.clear(Some("a"));
         let (appended, removed) = store.take_changes();
         assert!(appended.is_empty());
@@ -349,9 +392,9 @@ mod tests {
     #[test]
     fn snapshot_orders_by_arrival_and_resets_pending_changes() {
         let mut store = Store::default();
-        store.push("b", vec![line("1")], 0.0);
-        store.push("a", vec![line("2")], 0.0);
-        store.push("b", vec![line("3")], 0.0);
+        store.push("b", vec![line("1")], 0.0, 1);
+        store.push("a", vec![line("2")], 0.0, 1);
+        store.push("b", vec![line("3")], 0.0, 1);
         let seqs: Vec<u64> = store.snapshot().iter().map(|e| e.seq).collect();
         assert_eq!(seqs, [1, 2, 3]);
         assert!(!store.has_changes());
