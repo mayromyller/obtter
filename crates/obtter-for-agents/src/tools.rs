@@ -179,6 +179,11 @@ impl Tools {
                 server.port
             );
         }
+        if devices.iter().any(|device| !device.connected) {
+            out.push_str(
+                "Se o app caiu, reabra-o: o stack trace da queda só chega na abertura seguinte.\n",
+            );
+        }
         let open = core.captures().active_ids();
         if !open.is_empty() {
             let _ = writeln!(out, "\nCapturas abertas: {}.", open.join(", "));
@@ -230,7 +235,9 @@ impl Tools {
             .ok_or("O relatório já foi descartado.")?;
         match stack {
             Ok(stack) => {
-                kept.attach_stack(0, stack);
+                // A mensagem de uma causa vem direto do app.
+                let mut redactor = self.redactor.lock().unwrap_or_else(PoisonError::into_inner);
+                kept.attach_stack(0, redactor.text(&stack));
                 Ok(report::render(kept))
             }
             Err(reason) => Ok(format!(
