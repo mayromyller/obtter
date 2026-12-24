@@ -118,6 +118,21 @@ impl Captures {
         Some(&active.device_id)
     }
 
+    /// Aparelho, início e fim de uma captura, no relógio do aparelho. Sem fim, está aberta.
+    /// O início tem a mesma folga do relatório.
+    pub fn span(&self, id: &str) -> Option<(&str, f64, Option<f64>)> {
+        let open = self.active.iter().find(|a| a.id == id);
+        open.map(|a| (a.device_id.as_str(), a.from - LATE_MS, None))
+            .or_else(|| {
+                let report = self.report(id)?;
+                let late = match report.origin {
+                    Origin::Planned { .. } => LATE_MS,
+                    _ => 0.0,
+                };
+                Some((&report.device_id, report.from - late, Some(report.to)))
+            })
+    }
+
     pub fn active_ids(&self) -> Vec<&str> {
         self.active.iter().map(|a| a.id.as_str()).collect()
     }

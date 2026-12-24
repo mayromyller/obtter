@@ -51,6 +51,9 @@ pub struct ListBatch<T> {
     pub removed: Vec<u64>,
 }
 
+/// Altera cada evento antes de ele ser guardado.
+pub type Filter = Box<dyn FnMut(&mut Event) + Send>;
+
 #[derive(Default)]
 pub struct Core {
     devices: Registry,
@@ -65,9 +68,18 @@ pub struct Core {
     /// Número do último evento recebido, de qualquer fonte e aparelho.
     arrivals: u64,
     captures: Captures,
+    filter: Option<Filter>,
 }
 
 impl Core {
+    /// Passa todo evento por `filter` na chegada: nada do que ele remover fica na memória.
+    pub fn with_filter(filter: Filter) -> Self {
+        Self {
+            filter: Some(filter),
+            ..Default::default()
+        }
+    }
+
     pub fn open_connection(&mut self) -> ConnId {
         self.next_conn += 1;
         self.next_conn
@@ -75,9 +87,12 @@ impl Core {
 
     /// Mensagens inválidas, ou anteriores ao `hello`, são ignoradas.
     pub fn handle_message(&mut self, conn: ConnId, text: &str) -> Option<Reject> {
-        let Ok(event) = serde_json::from_str::<Event>(text) else {
+        let Ok(mut event) = serde_json::from_str::<Event>(text) else {
             return None;
         };
+        if let Some(filter) = &mut self.filter {
+            filter(&mut event);
+        }
         self.arrivals += 1;
         let arrival = self.arrivals;
         match event {

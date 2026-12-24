@@ -54,6 +54,7 @@ pub fn build(evidence: &Evidence) -> Report {
     Report {
         id: evidence.id.clone(),
         origin: evidence.origin.clone(),
+        device_id: evidence.device.id.clone(),
         device: evidence
             .device
             .name

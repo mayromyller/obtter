@@ -1,0 +1,16 @@
+[package]
+name = "obtter-for-agents"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+futures-util = "0.3"
+obtter-core = { path = "../obtter-core" }
+regex = "1"
+reqwest = { version = "0.13", default-features = false, features = ["json"] }
+rmcp = { version = "3.17", default-features = false, features = ["base64", "macros", "server", "transport-io"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "io-std", "io-util", "net"] }
+tokio-tungstenite = "0.28"

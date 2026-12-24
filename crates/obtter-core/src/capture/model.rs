@@ -184,6 +184,7 @@ pub struct Omitted {
 pub struct Report {
     pub id: String,
     pub origin: Origin,
+    pub device_id: String,
     pub device: String,
     pub app: Option<String>,
     pub platform: Option<String>,

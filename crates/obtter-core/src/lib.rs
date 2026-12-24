@@ -10,4 +10,4 @@ pub mod performance;
 pub mod protocol;
 pub mod query;
 pub mod server;
-mod text;
+pub mod text;

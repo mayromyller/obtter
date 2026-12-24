@@ -447,6 +447,7 @@ mod tests {
         Report {
             id: id.into(),
             origin: Origin::Planned { label: None },
+            device_id: "d1".into(),
             device: "Pixel".into(),
             app: Some("Loja".into()),
             platform: Some("android".into()),
