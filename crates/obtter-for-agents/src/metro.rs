@@ -23,6 +23,7 @@ const LISTEN: Duration = Duration::from_secs(4);
 const SYMBOLICATE: Duration = Duration::from_secs(20);
 const MAX_TARGETS: usize = 3;
 const MAX_FRAMES: usize = 50;
+const MAX_CAUSES: usize = 3;
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -55,6 +56,16 @@ pub struct Seen {
     pub error: Option<String>,
     time: f64,
     frames: Vec<Frame>,
+    /// Para pedir ao Metro a causa do erro.
+    object: Option<String>,
+    causes: Vec<Cause>,
+}
+
+/// O erro que originou outro. Numa promise sem `catch`, só ele diz onde o app falhou.
+#[derive(Debug)]
+struct Cause {
+    title: String,
+    frames: Vec<Frame>,
 }
 
 /// Stack trace da ocorrência aceita por `matches` mais próxima de `time`.
@@ -82,36 +93,50 @@ pub async fn stack_trace(
     .map_err(|_| format!("o Metro não respondeu na porta {port}"))?;
 
     let paths = paths(&targets, device)?;
-    let mut found: Option<Seen> = None;
+    let mut found = None;
     for path in paths.iter().take(MAX_TARGETS) {
         // Um app que não responde não impede a consulta aos outros.
-        let seen = errors(port, path).await.unwrap_or_default();
-        found = seen
-            .into_iter()
-            .chain(found)
-            .filter(|seen| !seen.frames.is_empty() && matches(seen))
-            .min_by(|a, b| (a.time - time).abs().total_cmp(&(b.time - time).abs()));
+        found = find(port, path, time, &matches).await;
         if found.is_some() {
             break;
         }
     }
     let found = found.ok_or("o Metro não tem mais este erro, o que pode ocorrer após um reload")?;
 
-    let stack: Vec<Frame> = async {
+    let mut own = symbolicate(&client, &base, &found.frames).await?;
+    let mut text = String::new();
+    for cause in &found.causes {
+        let stack = symbolicate(&client, &base, &cause.frames).await?;
+        // Sem nenhuma linha do app, o erro de fora só repete o tratador do React Native.
+        if own.iter().any(is_app) || !stack.iter().any(is_app) {
+            text.push_str(&write(&own));
+            text.push('\n');
+        }
+        text.push_str(&format!("causado por {}\n", cause.title));
+        own = stack;
+    }
+    text.push_str(&write(&own));
+    Ok(text)
+}
+
+async fn symbolicate(
+    client: &reqwest::Client,
+    base: &str,
+    frames: &[Frame],
+) -> Result<Vec<Frame>, String> {
+    let body: Result<Value, reqwest::Error> = async {
         let response = client
             .post(format!("{base}/symbolicate"))
             .timeout(SYMBOLICATE)
-            .json(&json!({ "stack": found.frames }))
+            .json(&json!({ "stack": frames }))
             .send()
             .await?;
-        let body: Value = response.error_for_status()?.json().await?;
-        Ok::<_, reqwest::Error>(body)
+        response.error_for_status()?.json().await
     }
-    .await
-    .ok()
-    .and_then(|body| serde_json::from_value(body.get("stack")?.clone()).ok())
-    .ok_or("o Metro não conseguiu converter o stack trace para o código-fonte")?;
-    Ok(write(&stack))
+    .await;
+    body.ok()
+        .and_then(|body| serde_json::from_value(body.get("stack")?.clone()).ok())
+        .ok_or("o Metro não conseguiu converter o stack trace para o código-fonte".into())
 }
 
 /// Caminhos dos canais de debug do aparelho. Só o caminho: a conexão é sempre local.
@@ -136,7 +161,11 @@ fn paths(targets: &[Target], device: &str) -> Result<Vec<String>, String> {
     Ok(paths)
 }
 
-async fn errors(port: u16, path: &str) -> Option<Vec<Seen>> {
+type Socket =
+    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+
+/// O erro aceito mais próximo de `time`, com as causas dele.
+async fn find(port: u16, path: &str, time: f64, matches: &impl Fn(&Seen) -> bool) -> Option<Seen> {
     let mut request = format!("ws://localhost:{port}{path}")
         .into_client_request()
         .ok()?;
@@ -169,14 +198,66 @@ async fn errors(port: u16, path: &str) -> Option<Vec<Seen>> {
             seen.push(read(&message["params"]));
         }
     }
+    let mut found = seen
+        .into_iter()
+        .filter(|seen| !seen.frames.is_empty() && matches(seen))
+        .min_by(|a, b| (a.time - time).abs().total_cmp(&(b.time - time).abs()));
+    if let Some(found) = &mut found {
+        let mut object = found.object.take();
+        while let Some(id) = object.filter(|_| found.causes.len() < MAX_CAUSES) {
+            let Some((cause, next)) = cause(&mut socket, &id).await else {
+                break;
+            };
+            found.causes.push(cause);
+            object = next;
+        }
+    }
     let _ = socket.close(None).await;
-    Some(seen)
+    found
+}
+
+/// A propriedade `cause` de um erro e o id dela.
+async fn cause(socket: &mut Socket, object: &str) -> Option<(Cause, Option<String>)> {
+    const ID: u32 = 2;
+    let ask = json!({
+        "id": ID,
+        "method": "Runtime.getProperties",
+        "params": { "objectId": object, "ownProperties": true },
+    });
+    socket.send(Message::text(ask.to_string())).await.ok()?;
+    let reply = timeout(CONNECT, async {
+        while let Some(Ok(message)) = socket.next().await {
+            let reply = message.to_text().ok().map(serde_json::from_str::<Value>);
+            match reply {
+                Some(Ok(reply)) if reply["id"] == ID => return Some(reply),
+                _ => {}
+            }
+        }
+        None
+    })
+    .await
+    .ok()??;
+    let value = reply["result"]["result"]
+        .as_array()?
+        .iter()
+        .find(|property| property["name"] == "cause")?
+        .get("value")?;
+    let description = value["description"].as_str()?;
+    let frames = parse(description);
+    (!frames.is_empty()).then(|| {
+        let cause = Cause {
+            title: title(description),
+            frames,
+        };
+        (cause, value["objectId"].as_str().map(String::from))
+    })
 }
 
 fn read(params: &Value) -> Seen {
     let mut message = Vec::new();
     let mut error = None;
     let mut frames = Vec::new();
+    let mut object = None;
     for arg in params["args"].as_array().into_iter().flatten() {
         if let Some(text) = arg["value"].as_str() {
             message.push(text.to_string());
@@ -190,6 +271,7 @@ fn read(params: &Value) -> Seen {
             if !stack.is_empty() {
                 error.get_or_insert(title);
                 frames = stack;
+                object = arg["objectId"].as_str().map(String::from);
             }
         } else if !arg["value"].is_null() {
             message.push(arg["value"].to_string());
@@ -209,6 +291,8 @@ fn read(params: &Value) -> Seen {
         error,
         time: params["timestamp"].as_f64().unwrap_or(0.0),
         frames,
+        object,
+        causes: Vec::new(),
     }
 }
 
@@ -233,6 +317,10 @@ fn parse(description: &str) -> Vec<Frame> {
             };
             let (rest, column) = place.rsplit_once(':')?;
             let (file, row) = rest.rsplit_once(':')?;
+            // Código interno do Hermes, sem arquivo no projeto.
+            if file.starts_with("address at ") {
+                return None;
+            }
             Some(Frame {
                 file: Some(file.to_string()),
                 line_number: Some(row.parse().ok()?),
@@ -267,11 +355,11 @@ fn write(stack: &[Frame]) -> String {
         let column = frame.column.map_or(0, |column| column + 1);
         Some(format!("{name} ({file}:{line}:{column})"))
     };
-    let is_app = |frame: &&Frame| {
-        let file = frame.file.as_deref().unwrap_or("/node_modules/");
-        !frame.collapse && !file.contains("/node_modules/") && !file.starts_with("http")
-    };
-    let app: Vec<String> = stack.iter().filter(is_app).filter_map(place).collect();
+    let app: Vec<String> = stack
+        .iter()
+        .filter(|frame| is_app(frame))
+        .filter_map(place)
+        .collect();
     if app.is_empty() {
         return stack
             .iter()
@@ -280,6 +368,11 @@ fn write(stack: &[Frame]) -> String {
             .join("\n");
     }
     app.join("\n")
+}
+
+fn is_app(frame: &Frame) -> bool {
+    let file = frame.file.as_deref().unwrap_or("/node_modules/");
+    !frame.collapse && !file.contains("/node_modules/") && !file.starts_with("http")
 }
 
 #[cfg(test)]
@@ -304,7 +397,9 @@ pub mod tests {
                     if head.starts_with("GET /inspector") {
                         return debug(stream).await;
                     }
-                    let _ = stream.read(&mut [0; 16384]).await;
+                    let mut request = vec![0; 16384];
+                    let size = stream.read(&mut request).await.unwrap_or(0);
+                    let request = String::from_utf8_lossy(&request[..size]).to_string();
                     let body = if head.starts_with("GET /json/list") {
                         json!([{
                             "title": "com.obtterexample (RMX3241)",
@@ -312,6 +407,10 @@ pub mod tests {
                             "webSocketDebuggerUrl":
                                 "ws://metro.invalid:8081/inspector/debug?device=59a1&page=1",
                         }])
+                    } else if request.contains("23389") {
+                        json!({ "stack": [
+                            { "file": "/app/node_modules/react-native/T.js", "lineNumber": 40, "column": 6, "methodName": "onUnhandled" },
+                        ] })
                     } else {
                         json!({ "stack": [
                             { "file": "/app/node_modules/promise/on.js", "lineNumber": 9, "column": 1, "methodName": "onUnhandled" },
@@ -350,7 +449,27 @@ pub mod tests {
         ] {
             let _ = socket.send(Message::text(message.to_string())).await;
         }
-        while socket.next().await.is_some() {}
+        // Uma promise sem `catch`: o erro de fora só tem o tratador do React Native.
+        let promise = json!({ "method": "Runtime.consoleAPICalled", "params": {
+            "type": "error", "timestamp": 2000.0,
+            "args": [{ "type": "object", "objectId": "7", "description": format!(
+                "Error: Uncaught (in promise, id: 0): \"TypeError: x\"\n    at onUnhandled ({BUNDLE}:23389:59)\n    at onUnhandled (address at InternalBytecode.js:1:5443)"
+            ) }],
+        } });
+        let _ = socket.send(Message::text(promise.to_string())).await;
+        while let Some(Ok(message)) = socket.next().await {
+            let Ok(Ok(ask)) = message.to_text().map(serde_json::from_str::<Value>) else {
+                break;
+            };
+            assert_eq!(ask["params"]["objectId"], "7");
+            let reply = json!({ "id": ask["id"], "result": { "result": [
+                { "name": "message", "value": { "type": "string", "value": "Uncaught" } },
+                { "name": "cause", "value": { "type": "object", "description": format!(
+                    "TypeError: x\n    at calcularParcela ({BUNDLE}:101835:25)"
+                ) } },
+            ] } });
+            let _ = socket.send(Message::text(reply.to_string())).await;
+        }
     }
 
     #[tokio::test]
@@ -366,6 +485,19 @@ pub mod tests {
         );
         let other = stack_trace(port, "RMX3241", 0.0, |_| false).await;
         assert!(other.unwrap_err().contains("não tem mais este erro"));
+    }
+
+    #[tokio::test]
+    async fn an_unhandled_promise_shows_where_the_app_failed() {
+        let port = fake_metro().await;
+        let stack = stack_trace(port, "RMX3241", 2000.0, |seen| {
+            seen.message.contains("in promise")
+        })
+        .await;
+        assert_eq!(
+            stack.unwrap(),
+            "causado por TypeError: x\ncalcularParcela (/app/App.tsx:55:25)\n(anônima) (/app/App.tsx:64:20)"
+        );
     }
 
     #[tokio::test]

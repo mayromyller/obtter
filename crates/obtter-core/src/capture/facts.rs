@@ -10,6 +10,8 @@ use crate::text::truncate;
 
 /// Tag do `console.*` do React Native no logcat.
 pub const JS_TAG: &str = "ReactNativeJS";
+/// Aviso que o React Native registra ao abrir o app, com stack trace, sem ser uma falha.
+const HARMLESS: &str = "ReactNoCrashSoftException";
 const MAX_EXCERPT: usize = 2 * 1024;
 const MAX_TITLE: usize = 300;
 const MAX_DETAIL: usize = 8 * 1024;
@@ -135,6 +137,8 @@ pub fn log_kind(entry: &logs::Entry) -> Option<ErrorKind> {
     let runtime_crash = entry.tag == "AndroidRuntime" && entry.message.starts_with("FATAL");
     if entry.level < Level::Warn {
         None
+    } else if entry.message.contains(HARMLESS) {
+        Some(ErrorKind::Log)
     } else if native_crash || runtime_crash || entry.previous_run {
         Some(ErrorKind::Crash)
     } else if entry.tag == JS_TAG {
@@ -338,6 +342,13 @@ mod tests {
             "attemptIncStrongHandle(65): Not supported",
         );
         assert_eq!(log_kind(&noise), Some(ErrorKind::Log));
+        // Aparece em toda abertura do app no React Native 0.84.
+        let soft = log(
+            Level::Error,
+            "unknown:ReactHost",
+            "Unhandled SoftException\ncom.facebook.react.bridge.ReactNoCrashSoftException: x\n\tat com.x.A.b(A.kt:1)",
+        );
+        assert_eq!(log_kind(&soft), Some(ErrorKind::Log));
         assert_eq!(log_kind(&log(Level::Warn, JS_TAG, "aviso")), None);
         assert_eq!(log_kind(&log(Level::Info, JS_TAG, "T7 gravado")), None);
     }
