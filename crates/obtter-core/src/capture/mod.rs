@@ -523,4 +523,54 @@ mod tests {
         assert_eq!(core.captures().reports().count(), MAX_REPORTS);
         assert!(core.capture_report(&lossy).is_err());
     }
+
+    /// Do primeiro relato à prova da correção, só com mensagens do protocolo.
+    #[test]
+    fn proves_a_fix_only_when_the_flow_ran_again() {
+        let mut core = Core::default();
+        let now = host_now();
+        hello(&mut core, "s1");
+        send(
+            &mut core,
+            json!({ "type": "native.logs.status", "capturing": true }),
+        );
+        let capture = |core: &mut Core, at: f64, run: &dyn Fn(&mut Core, f64)| {
+            let id = core.start_capture(None, None).unwrap();
+            run(core, at);
+            core.capture_report(&id).unwrap().clone()
+        };
+        let before = capture(&mut core, now, &|core, at| {
+            request(core, &format!("orders/{at}"), at);
+            response(core, &format!("orders/{at}"), at + 50.0, 200);
+            js_error(core, at + 100.0, "[TypeError: x]");
+        });
+        let idle = capture(&mut core, now + 1_000.0, &|_, _| {});
+        let unfinished = capture(&mut core, now + 2_000.0, &|core, at| {
+            request(core, &format!("orders/{at}"), at);
+        });
+        let same = capture(&mut core, now + 3_000.0, &|core, at| {
+            request(core, &format!("orders/{at}"), at);
+            response(core, &format!("orders/{at}"), at + 50.0, 200);
+            js_error(core, at + 100.0, "[TypeError: x]");
+        });
+        let fixed = capture(&mut core, now + 4_000.0, &|core, at| {
+            request(core, &format!("orders/{at}"), at);
+            response(core, &format!("orders/{at}"), at + 50.0, 200);
+        });
+
+        let mut outcome = |after: &Report| {
+            core.compare_captures(&before.id, &after.id)
+                .unwrap()
+                .outcome
+        };
+        assert_eq!(outcome(&idle), compare::Outcome::NotRepeated);
+        // A mesma requisição, mas sem resposta: o fluxo não chegou ao fim.
+        assert_eq!(outcome(&unfinished), compare::Outcome::NotRepeated);
+        assert_eq!(outcome(&same), compare::Outcome::Persists);
+        assert_eq!(outcome(&fixed), compare::Outcome::Gone);
+
+        let text = report::render(&before);
+        assert!(text.contains("1. [Erro de JS] TypeError: x"), "{text}");
+        assert!(text.contains("terminou 50 ms antes do erro"), "{text}");
+    }
 }

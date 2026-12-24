@@ -97,7 +97,12 @@ pub fn compare(before: &Report, after: &Report) -> Result<Comparison, String> {
         Some(again) => (Outcome::Persists, persistence(main, again)),
         None => {
             let steps = leading_steps(before, main);
-            let (outcome, reasons) = repetition(&steps, after);
+            let (outcome, reasons) = if matches!(main.source, Source::Log(_)) && !after.has_logs {
+                let reason = "O erro vem dos logs, e a segunda captura não tem logs: ele não apareceria mesmo se tivesse acontecido.";
+                (Outcome::NotRepeated, vec![reason.to_string()])
+            } else {
+                repetition(&steps, after)
+            };
             absence_caveats(before, main, after, &steps, outcome, &mut caveats);
             if old.iter().any(|e| e.signature == main.signature) {
                 caveats.push(
@@ -329,7 +334,9 @@ pub fn render(comparison: &Comparison) -> String {
         Outcome::Gone => {
             "O erro sumiu: o fluxo que levava a ele foi repetido e ele não apareceu de novo."
         }
-        Outcome::NotRepeated => "O fluxo não foi repetido: não dá para dizer se foi corrigido.",
+        Outcome::NotRepeated => {
+            "Sem prova de que o fluxo foi repetido: não dá para dizer se foi corrigido."
+        }
     };
     let error = &comparison.error;
     let mut head = format!(
@@ -395,8 +402,8 @@ fn line(error: &ComparedError) -> String {
 
 fn source(source: Source) -> String {
     match source {
-        Source::Network(seq) => format!("requisição {seq}"),
-        Source::Log(seq) => format!("log {seq}"),
+        Source::Network(seq) => format!("net#{seq}"),
+        Source::Log(seq) => format!("log#{seq}"),
     }
 }
 
@@ -450,6 +457,7 @@ mod tests {
             flow,
             omitted: Omitted::default(),
             loss: Loss::default(),
+            has_logs: true,
             missing: Vec::new(),
         }
     }
@@ -538,8 +546,9 @@ mod tests {
             &result.reasons,
             "faltam na segunda captura: console “pagar”"
         ));
-        assert!(render(&result)
-            .starts_with("O fluxo não foi repetido: não dá para dizer se foi corrigido."));
+        assert!(render(&result).starts_with(
+            "Sem prova de que o fluxo foi repetido: não dá para dizer se foi corrigido."
+        ));
     }
 
     #[test]
@@ -713,5 +722,13 @@ mod tests {
             "as ressalvas não são cortadas"
         );
         assert!(!text.contains("x”"));
+    }
+
+    #[test]
+    fn a_log_error_cannot_be_gone_without_logs() {
+        let mut after = repeated();
+        after.has_logs = false;
+        let comparison = compare(&failing(), &after).unwrap();
+        assert_eq!(comparison.outcome, Outcome::NotRepeated);
     }
 }

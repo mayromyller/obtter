@@ -108,7 +108,8 @@ pub fn outcome(status: Option<u16>, failure: Option<FailureReason>) -> String {
     }
 }
 
-fn log_error(entry: &logs::Entry) -> Option<ErrorFact> {
+/// O erro de uma única entrada, com o título e a assinatura usados no agrupamento.
+pub fn log_error(entry: &logs::Entry) -> Option<ErrorFact> {
     let kind = log_kind(entry)?;
     let (title, detail) = headline(&entry.message);
     Some(ErrorFact {

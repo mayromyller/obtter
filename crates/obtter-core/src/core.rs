@@ -4,6 +4,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
 
+use crate::capture::compare::{compare, Comparison};
 use crate::capture::model::{LinkKind, Report};
 use crate::capture::{Captures, Sources};
 use crate::delta::Delta;
@@ -234,6 +235,13 @@ impl Core {
     ) -> Result<&Report, String> {
         let (captures, sources) = self.capture_sources(device_id)?;
         captures.last_minutes(sources, minutes)
+    }
+
+    /// Encerra as duas capturas, se ainda estiverem abertas, e compara.
+    pub fn compare_captures(&mut self, before: &str, after: &str) -> Result<Comparison, String> {
+        // Uma cópia: encerrar a segunda pode descartar o relatório mais antigo.
+        let before = self.capture_report(before)?.clone();
+        compare(&before, self.capture_report(after)?)
     }
 
     /// Separa o que a captura altera do que ela só lê.

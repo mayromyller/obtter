@@ -197,6 +197,8 @@ pub struct Report {
     pub flow: Vec<FlowStep>,
     pub omitted: Omitted,
     pub loss: Loss,
+    /// Os logs estavam ativos. Sem eles, erros de JavaScript e quedas não aparecem.
+    pub has_logs: bool,
     /// Fontes que não existem ou não estavam ativas, em frases prontas.
     pub missing: Vec<String>,
 }
